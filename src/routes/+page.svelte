@@ -403,7 +403,7 @@
     <div bind:this={metroContainer} id="metro-route-container">
       {#if routeData.stations.length === 0}
         <div class="route-instruction" role="status">
-          Enter a metro line and move to display the route.
+          Enter a metro line and travel to display the route.
         </div>
       {/if}
       <MetroRoute
