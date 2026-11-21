@@ -120,7 +120,7 @@
     enqueueAudio(
       ...files.map((filename) => ({ filename })),
       ...(isTerminus
-        ? [{ delayMs: 2000 }, { filename: "terminus.wav" }]
+        ? [{ delayMs: 200 }, { filename: "terminus.wav" }]
         : []),
     );
   }
