@@ -274,7 +274,7 @@
 
       if (isTracked === false) {
         trackedUsername = "";
-        trackingMessage = `Player "${username}" is not being tracked. Please use /map show in-game and try again.`;
+        trackingMessage = `Player "${username}" is not being tracked. Please use /map show in-game, enter a metro line and move to display the route.`;
         return;
       }
 
@@ -401,6 +401,11 @@
 
   <div id="metro-route-wrapper">
     <div bind:this={metroContainer} id="metro-route-container">
+      {#if routeData.stations.length === 0}
+        <div class="route-instruction" role="status">
+          Enter a metro line and move to display the route.
+        </div>
+      {/if}
       <MetroRoute
         routeName={routeData.routeName}
         stations={routeData.stations}
@@ -413,3 +418,25 @@
     </div>
   </div>
 </main>
+
+<style>
+  #metro-route-wrapper,
+  #metro-route-container {
+    position: relative;
+  }
+
+  .route-instruction {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    text-align: center;
+    box-sizing: border-box;
+    color: var(--color-theme-font, #222222);
+    background: var(--color-theme-D1, #e2e2e2);
+    font-size: 1.1rem;
+  }
+</style>
