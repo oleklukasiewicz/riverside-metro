@@ -1,6 +1,11 @@
 <script lang="ts">
-  import type { Feature, Route } from "../../../models/PlayerRoute";
-  import { getTagName, getTagValue, getTagValues } from "./routeHelpers";
+  import type { Feature, Position, Route } from "../../../models/PlayerRoute";
+  import {
+    getPosition,
+    getTagName,
+    getTagValue,
+    getTagValues,
+  } from "./routeHelpers";
   import "./MetroSchematic.scss";
 
   type GridLocation = { column: number; row: number };
@@ -28,19 +33,39 @@
     labelPosition: LabelPosition;
     isLabelPositionFixed: boolean;
     isTerminal: boolean;
+    isCurrent: boolean;
+    isPassed: boolean;
+    activeLineColor: string;
     labelBounds: LabelBounds;
     labelX: number;
     labelY: number;
     labelAnchor: LabelAnchor;
   };
-  let { routes }: { routes: Route[] } = $props();
+  let {
+    routes,
+    playerPosition = null,
+    activeRouteName = null,
+    currentFeatureId = null,
+    headingToId = null,
+    isForward = true,
+    passedStationIds = [],
+  }: {
+    routes: Route[];
+    playerPosition?: Position | null;
+    activeRouteName?: string | null;
+    currentFeatureId?: string | null;
+    headingToId?: string | null;
+    isForward?: boolean;
+    passedStationIds?: string[];
+  } = $props();
 
-  const cellWidth = 88;
-  const cellHeight = 80;
+  const minCellSize = 48;
   const labelGap = 8;
   const lineBadgeSize = 36;
   const lineBadgeFontSize = 42;
   const lineBadgeGap = 17;
+  let containerWidth = $state(0);
+  let containerHeight = $state(0);
 
   function getLocation(station: Feature): GridLocation | null {
     const tag = station.tags?.find((candidate) => getTagName(candidate) === "loc");
@@ -206,13 +231,34 @@
     const locatedStations = locatedRoutes.flatMap((route) => route.stations);
 
     if (locatedStations.length === 0) {
-      return { width: 0, height: 0, routes: [], stations: [] };
+      return {
+        width: 0,
+        height: 0,
+        routes: [],
+        stations: [],
+        activeRoutePassedSegments: [],
+        playerMarker: null,
+      };
     }
 
-    const minColumn = Math.min(...locatedStations.map(({ column }) => column));
-    const maxColumn = Math.max(...locatedStations.map(({ column }) => column));
-    const minRow = Math.min(...locatedStations.map(({ row }) => row));
-    const maxRow = Math.max(...locatedStations.map(({ row }) => row));
+    const columns = [...new Set(locatedStations.map(({ column }) => column))]
+      .sort((a, b) => a - b);
+    const rows = [...new Set(locatedStations.map(({ row }) => row))]
+      .sort((a, b) => a - b);
+    const columnIndexByValue = new Map<number, number>();
+    const rowIndexByValue = new Map<number, number>();
+    columns.forEach((column, index) => columnIndexByValue.set(column, index));
+    rows.forEach((row, index) => rowIndexByValue.set(row, index));
+    const gridColumn = (column: number) => {
+      const index = columnIndexByValue.get(column);
+      if (index === undefined) throw new Error(`Missing grid column: ${column}`);
+      return index;
+    };
+    const gridRow = (row: number) => {
+      const index = rowIndexByValue.get(row);
+      if (index === undefined) throw new Error(`Missing grid row: ${row}`);
+      return index;
+    };
 
     const occupiedByLocation = new Map<string, Set<LabelSide>>();
     const addOccupiedSide = (location: GridLocation, side: LabelSide) => {
@@ -225,8 +271,8 @@
       from: GridLocation,
       to: GridLocation,
     ): LabelSide => {
-      const deltaColumn = to.column - from.column;
-      const deltaRow = to.row - from.row;
+      const deltaColumn = gridColumn(to.column) - gridColumn(from.column);
+      const deltaRow = gridRow(to.row) - gridRow(from.row);
       if (Math.abs(deltaColumn) >= Math.abs(deltaRow)) {
         return deltaColumn >= 0 ? "r" : "l";
       }
@@ -246,10 +292,16 @@
     }
 
     const stationByLocation = new Map<string, PositionedStation>();
+    const passedStationIdSet = new Set(passedStationIds);
     for (const route of locatedRoutes) {
       for (const { station, column, row, isTerminal } of route.stations) {
         const key = `${column},${row}`;
         const existing = stationByLocation.get(key);
+        const isActiveRoute = route.route.name === activeRouteName;
+        const isCurrentStation =
+          isActiveRoute && station.id === currentFeatureId;
+        const isPassedStation =
+          isActiveRoute && passedStationIdSet.has(station.id);
         const label = getLabelPosition(
           station,
           occupiedByLocation.get(key) ?? new Set(),
@@ -259,6 +311,13 @@
             existing.colors.push(route.color);
           }
           existing.isTerminal ||= isTerminal;
+          existing.isCurrent ||= isCurrentStation;
+          existing.isPassed ||= isPassedStation && !isCurrentStation;
+          if (isCurrentStation) {
+            existing.station = station;
+            existing.activeLineColor = route.color;
+          }
+          existing.isPassed &&= !existing.isCurrent;
           if (!existing.isLabelPositionFixed && label.fixed) {
             existing.labelPosition = label.position;
             existing.isLabelPositionFixed = true;
@@ -276,6 +335,9 @@
           labelPosition: label.position,
           isLabelPositionFixed: label.fixed,
           isTerminal,
+          isCurrent: isCurrentStation,
+          isPassed: isPassedStation && !isCurrentStation,
+          activeLineColor: route.color,
           labelBounds: { left: 0, top: 0, right: 0, bottom: 0 },
           labelX: 0,
           labelY: 0,
@@ -285,27 +347,70 @@
     }
 
     const stations = [...stationByLocation.values()];
-    const maxLabelWidth = Math.max(
-      0,
-      ...stations.map(
-        ({ station, isTerminal }) =>
-          station.name.length * (isTerminal ? 42 : 32) * 0.56,
+    const columnSpan = columns.length - 1;
+    const rowSpan = rows.length - 1;
+    const maxLineBadgeWidth = Math.max(
+      lineBadgeSize,
+      ...locatedRoutes.map(
+        ({ route }) => route.name.length * lineBadgeFontSize * 0.56,
       ),
     );
-    const badgeAndNodePadding = lineBadgeSize + lineBadgeGap + 4;
-    const leftPadding = badgeAndNodePadding + maxLabelWidth;
-    const rightPadding = badgeAndNodePadding + maxLabelWidth;
-    const topPadding = 80;
-    const bottomPadding = lineBadgeSize + lineBadgeGap + 4;
+    const badgeSidePadding =
+      lineBadgeSize / 2 + lineBadgeGap + maxLineBadgeWidth / 2 + 4;
+    const labelBoundsAtOrigin = stations.map((station) => ({
+      station,
+      bounds: getLabelGeometry(
+        { ...station, x: 0, y: 0 },
+        station.labelPosition,
+      ).labelBounds,
+    }));
+    const leftLabelPadding = Math.max(
+      0,
+      ...labelBoundsAtOrigin.map(
+        ({ station, bounds }) =>
+          -(bounds.left + gridColumn(station.column) * minCellSize),
+      ),
+    );
+    const rightLabelPadding = Math.max(
+      0,
+      ...labelBoundsAtOrigin.map(
+        ({ station, bounds }) =>
+          bounds.right +
+          gridColumn(station.column) * minCellSize -
+          columnSpan * minCellSize,
+      ),
+    );
+    const leftPadding = Math.max(badgeSidePadding, leftLabelPadding);
+    const rightPadding = Math.max(badgeSidePadding, rightLabelPadding);
+    const topPadding = 70;
+    const bottomPadding = lineBadgeSize + lineBadgeGap + 16;
+    const availableGridWidth =
+      containerWidth - leftPadding - rightPadding;
+    const availableGridHeight =
+      containerHeight - topPadding - bottomPadding;
+    const widthPerCell =
+      columnSpan > 0
+        ? Math.max(0, availableGridWidth) / columnSpan
+        : Number.POSITIVE_INFINITY;
+    const heightPerCell =
+      rowSpan > 0
+        ? Math.max(0, availableGridHeight) / rowSpan
+        : Number.POSITIVE_INFINITY;
+    const availableCellSize = Math.min(widthPerCell, heightPerCell);
+    const cellSize = Number.isFinite(availableCellSize)
+      ? Math.max(minCellSize, Math.floor(availableCellSize))
+      : minCellSize;
+    const cellWidth = cellSize;
+    const cellHeight = cellSize;
 
     for (const station of stations) {
-      station.x = leftPadding + (station.column - minColumn) * cellWidth;
-      station.y = topPadding + (station.row - minRow) * cellHeight;
+      station.x = leftPadding + gridColumn(station.column) * cellWidth;
+      station.y = topPadding + gridRow(station.row) * cellHeight;
     }
 
     const pointFor = (column: number, row: number) => ({
-      x: leftPadding + (column - minColumn) * cellWidth,
-      y: topPadding + (row - minRow) * cellHeight,
+      x: leftPadding + gridColumn(column) * cellWidth,
+      y: topPadding + gridRow(row) * cellHeight,
     });
 
     const overlaps = (a: LabelBounds, b: LabelBounds) =>
@@ -548,20 +653,146 @@
       occupiedLabelBounds.push(station.labelBounds);
     }
 
+    const activeRoute = routesWithPoints.find(
+      ({ route }) => route.name === activeRouteName,
+    );
+    const activeRoutePassedSegments = activeRoute
+      ? activeRoute.stations.flatMap(({ station }, index) => {
+          const nextStation = activeRoute.stations[index + 1]?.station;
+          const start = activeRoute.points[index];
+          const end = activeRoute.points[index + 1];
+          if (
+            !nextStation ||
+            !start ||
+            !end ||
+            !passedStationIdSet.has(station.id) ||
+            !passedStationIdSet.has(nextStation.id)
+          ) {
+            return [];
+          }
+          return [{ start, end }];
+        })
+      : [];
+    const playerPosition3d = getPosition(playerPosition);
+    const isAtActiveStation =
+      activeRoute?.stations.some(
+        ({ station }) => station.id === currentFeatureId,
+      ) ?? false;
+    let playerMarker: { x: number; y: number; angle: number } | null = null;
+    let closestSegmentIndex = -1;
+    if (activeRoute && playerPosition3d && !isAtActiveStation) {
+      if (activeRoute.points.length === 1) {
+        const [point] = activeRoute.points;
+        if (point) {
+          playerMarker = {
+            x: point.x,
+            y: point.y,
+            angle: isForward ? 0 : 180,
+          };
+        }
+      } else {
+        let closestDistanceSquared = Number.POSITIVE_INFINITY;
+        for (let index = 0; index < activeRoute.stations.length - 1; index++) {
+          const startStation = activeRoute.stations[index]?.station;
+          const endStation = activeRoute.stations[index + 1]?.station;
+          const startPoint = activeRoute.points[index];
+          const endPoint = activeRoute.points[index + 1];
+          if (!startStation || !endStation || !startPoint || !endPoint) continue;
+
+          const startPosition = getPosition(startStation);
+          const endPosition = getPosition(endStation);
+          if (!startPosition || !endPosition) continue;
+
+          const deltaX = endPosition.x - startPosition.x;
+          const deltaY = endPosition.y - startPosition.y;
+          const deltaZ = endPosition.z - startPosition.z;
+          const segmentLengthSquared =
+            deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ;
+          const progress =
+            segmentLengthSquared === 0
+              ? 0
+              : Math.min(
+                  1,
+                  Math.max(
+                    0,
+                    ((playerPosition3d.x - startPosition.x) * deltaX +
+                      (playerPosition3d.y - startPosition.y) * deltaY +
+                      (playerPosition3d.z - startPosition.z) * deltaZ) /
+                      segmentLengthSquared,
+                  ),
+                );
+          const distanceX =
+            playerPosition3d.x - (startPosition.x + progress * deltaX);
+          const distanceY =
+            playerPosition3d.y - (startPosition.y + progress * deltaY);
+          const distanceZ =
+            playerPosition3d.z - (startPosition.z + progress * deltaZ);
+          const distanceSquared =
+            distanceX * distanceX +
+            distanceY * distanceY +
+            distanceZ * distanceZ;
+
+          if (distanceSquared < closestDistanceSquared) {
+            closestDistanceSquared = distanceSquared;
+            closestSegmentIndex = index;
+            playerMarker = {
+              x: startPoint.x + progress * (endPoint.x - startPoint.x),
+              y: startPoint.y + progress * (endPoint.y - startPoint.y),
+              angle: 0,
+            };
+          }
+        }
+      }
+
+      if (playerMarker && activeRoute.points.length > 1) {
+        const headingIndex = activeRoute.stations.findIndex(
+          ({ station }) => station.id === headingToId,
+        );
+        const headingPoint = activeRoute.points[headingIndex];
+        let directionX = headingPoint
+          ? headingPoint.x - playerMarker.x
+          : 0;
+        let directionY = headingPoint
+          ? headingPoint.y - playerMarker.y
+          : 0;
+
+        if (directionX === 0 && directionY === 0) {
+          const startPoint = activeRoute.points[closestSegmentIndex];
+          const endPoint = activeRoute.points[closestSegmentIndex + 1];
+          if (startPoint && endPoint) {
+            const direction = isForward ? 1 : -1;
+            directionX = (endPoint.x - startPoint.x) * direction;
+            directionY = (endPoint.y - startPoint.y) * direction;
+          }
+        }
+
+        if (directionX !== 0 || directionY !== 0) {
+          playerMarker.angle =
+            (Math.atan2(directionY, directionX) * 180) / Math.PI;
+        }
+      }
+    }
+
     return {
       width:
         leftPadding +
-        (maxColumn - minColumn) * cellWidth +
+        columnSpan * cellWidth +
         rightPadding,
       height:
-        topPadding + (maxRow - minRow) * cellHeight + bottomPadding,
+        topPadding + rowSpan * cellHeight + bottomPadding,
       routes: positionedRoutes,
       stations,
+      activeRoutePassedSegments,
+      playerMarker,
     };
   });
 </script>
 
-<div class="metro-schematic">
+<div
+  class="metro-schematic"
+  bind:clientWidth={containerWidth}
+  bind:clientHeight={containerHeight}
+>
   {#if layout.stations.length > 0}
     <svg
       class="schematic"
@@ -583,6 +814,18 @@
             stroke-linejoin="miter"
           />
         {/if}
+      {/each}
+
+      {#each layout.activeRoutePassedSegments as segment, index (`passed-${index}`)}
+        <line
+          x1={segment.start.x}
+          y1={segment.start.y}
+          x2={segment.end.x}
+          y2={segment.end.y}
+          stroke="var(--color-hover-L1)"
+          stroke-width="6"
+          stroke-linecap="square"
+        />
       {/each}
 
       {#each layout.routes as route, index (`badge-${route.name}-${index}`)}
@@ -621,7 +864,11 @@
           width="14"
           height="14"
           fill="var(--schematic-background)"
-          stroke={station.colors[0]}
+          stroke={station.isCurrent
+            ? "#fff"
+            : station.isPassed
+              ? "var(--color-hover-L1)"
+              : station.colors[0]}
           stroke-width="2"
         />
         {#each station.colors as color, index (`${station.column},${station.row},${color}`)}
@@ -630,15 +877,56 @@
             y={station.y - 4}
             width={8 / station.colors.length}
             height="8"
-            fill={color}
+            fill={station.isPassed ? "var(--color-hover-L1)" : color}
           />
         {/each}
       {/each}
+
+      {#if layout.playerMarker}
+        <g
+          class="player-marker"
+          transform={`translate(${layout.playerMarker.x},${layout.playerMarker.y})`}
+        >
+          <title>Player position on {activeRouteName}</title>
+          <rect
+            x="-11"
+            y="-11"
+            width="22"
+            height="22"
+            fill="var(--schematic-background)"
+          />
+          <rect
+            x="-7"
+            y="-7"
+            width="14"
+            height="14"
+            fill="var(--schematic-background)"
+            stroke="#fff"
+            stroke-width="2"
+          />
+          <rect
+            x="-4"
+            y="-4"
+            width="8"
+            height="8"
+            fill="#fff"
+          />
+          <g transform={`rotate(${layout.playerMarker.angle})`}>
+            <path
+              d="M20 0 11 -7 11 7Z"
+              fill="#fff"
+            />
+          </g>
+        </g>
+      {/if}
 
       {#each layout.stations as station (`label-${station.column},${station.row}`)}
         <text
           class="station-label"
           class:is-terminal={station.isTerminal}
+          class:is-current={station.isCurrent}
+          class:is-passed={station.isPassed}
+          style={`--active-line-color: ${station.activeLineColor}`}
           x={station.labelX}
           y={station.labelY}
           text-anchor={station.labelAnchor}

@@ -123,6 +123,9 @@
     const index = getIndex(id);
     return index !== -1 && (isForward ? index <= referenceIndex : index >= referenceIndex);
   };
+  let passedStationIds = $derived(
+    data.stations.filter((station) => isPassed(station.id)).map(({ id }) => id),
+  );
 
   let upcomingStations = $derived(
     displayStations.filter(
@@ -256,7 +259,15 @@
     data={headerData}
   />
   {#if isSchematicView}
-    <MetroSchematic routes={schematicRoutes} />
+    <MetroSchematic
+      routes={schematicRoutes}
+      playerPosition={data.playerPosition}
+      activeRouteName={data.routeName}
+      currentFeatureId={data.currentFeatureId}
+      headingToId={data.headingToId}
+      isForward={isForward}
+      passedStationIds={passedStationIds}
+    />
   {:else}
     <RouteMap data={mapData} />
   {/if}
