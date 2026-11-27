@@ -1,8 +1,9 @@
 <script lang="ts">
   import "./MetroRoute.scss";
-  import type { Feature, Position } from "../../../models/PlayerRoute";
+  import type { Feature, Position, Route } from "../../../models/PlayerRoute";
   import RouteHeader from "./RouteHeader.svelte";
   import RouteMap from "./RouteMap.svelte";
+  import MetroSchematic from "./MetroSchematic.svelte";
   import {
     getDistance,
     getDistrictGroups,
@@ -29,12 +30,35 @@
     dwellTimeSeconds: 2,
   };
 
-  let { data, options = {} }: {
+  let {
+    data,
+    options = {},
+    networkRoutes = [],
+    isSchematicView = $bindable(false),
+  }: {
     data: MetroRouteData;
     options?: Partial<MetroRouteOptions>;
+    networkRoutes?: Route[];
+    isSchematicView?: boolean;
   } = $props();
   let config = $derived({ ...defaultOptions, ...options });
   let isAnnouncementActive = $state(false);
+  let schematicRoutes = $derived(
+    networkRoutes.length > 0
+      ? networkRoutes
+      : [
+          {
+            id: data.routeName,
+            name: data.routeName,
+            checkpoints: data.stations,
+            isRailway: false,
+            tags: [
+              { name: `backgroundColor:${data.lineColor}` },
+              { name: `textColor:${data.lineTextColor}` },
+            ],
+          },
+        ],
+  );
 
   $effect(() => {
     if (!data.currentFeatureId && !data.headingToId) {
@@ -228,7 +252,13 @@
 </script>
 
 <div class="metro-route">
-  <RouteHeader data={headerData} />
-  <RouteMap data={mapData} />
+  <RouteHeader
+    data={headerData}
+  />
+  {#if isSchematicView}
+    <MetroSchematic routes={schematicRoutes} />
+  {:else}
+    <RouteMap data={mapData} />
+  {/if}
   <div class="footer"></div>
 </div>

@@ -8,6 +8,7 @@
     Tag,
     Position,
     PlayerPosition,
+    Route,
   } from "../models/PlayerRoute";
   import TextBox from "$lib/components/TextBox/TextBox.svelte";
   import Button from "$lib/components/Button/Button.svelte";
@@ -15,7 +16,12 @@
 
   type HelloResponse =
     | boolean
-    | { isTracked?: boolean; tracked?: boolean }
+    | {
+        isTracked?: boolean;
+        tracked?: boolean;
+        routes?: Route[] | null;
+        Routes?: Route[] | null;
+      }
     | null;
   type AudioQueueItem = { filename: string } | { delayMs: number };
 
@@ -23,6 +29,8 @@
   let status = $state("Disconnected");
   let targetUsername = $state("");
   let trackedUsername = $state("");
+  let networkRoutes = $state<Route[]>([]);
+  let isSchematicView = $state(false);
   let trackingMessage = $state("");
   let isCheckingTracking = $state(false);
 
@@ -335,6 +343,7 @@
       }
 
       await activeConnection.invoke("TrackUser", username);
+      networkRoutes = [];
       isCheckingTracking = true;
       trackingMessage = "";
 
@@ -349,11 +358,19 @@
 
       if (isTracked === false) {
         trackedUsername = "";
+        networkRoutes = [];
         trackingMessage = `Player "${username}" is not being tracked. Please use /map show in-game, enter a metro line and move to display the route.`;
         return;
       }
 
       if (isTracked === true) {
+        networkRoutes =
+          typeof helloResponse === "object" && helloResponse !== null
+            ? (helloResponse.routes ?? helloResponse.Routes ?? [])
+            : [];
+        if (networkRoutes.length > 0 && routeData.stations.length === 0) {
+          isSchematicView = true;
+        }
         trackedUsername = username;
         trackingMessage = "";
         return;
@@ -362,11 +379,16 @@
       throw new Error("Invalid response from the Hello method.");
     } catch (error) {
       trackedUsername = "";
+      networkRoutes = [];
       trackingMessage = `Unable to check player "${username}".`;
       console.error("Tracking check failed", error);
     } finally {
       isCheckingTracking = false;
     }
+  }
+
+  function toggleSchematicView() {
+    isSchematicView = !isSchematicView;
   }
 
   async function togglePictureInPicture() {
@@ -461,6 +483,13 @@
       <Button onclick={togglePictureInPicture}>
         {isPipActive ? "Close PiP" : "Open PiP"}
       </Button>
+      <Button onclick={toggleSchematicView}>
+        {isSchematicView
+          ? "Line view"
+          : networkRoutes.length > 0
+            ? "Whole network"
+            : "Schematic"}
+      </Button>
     </div>
     {#if trackedUsername}
       <p style="margin-top: 0.5rem; color: green; font-size: 0.9rem;">
@@ -476,12 +505,16 @@
 
   <div id="metro-route-wrapper">
     <div bind:this={metroContainer} id="metro-route-container">
-      {#if routeData.stations.length === 0}
+      {#if routeData.stations.length === 0 && networkRoutes.length === 0}
         <div class="route-instruction" role="status">
           Enter a metro line and travel to display the route.
         </div>
       {/if}
-      <MetroRoute data={routeData} />
+      <MetroRoute
+        data={routeData}
+        {networkRoutes}
+        bind:isSchematicView
+      />
     </div>
   </div>
 </main>

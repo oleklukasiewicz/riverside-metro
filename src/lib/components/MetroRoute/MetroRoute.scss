@@ -1,15 +1,4 @@
-@font-face {
-  font-family: "DMDSmall";
-  src: url("/font/DMDSmall.ttf") format("truetype");
-}
-@font-face {
-  font-family: minecraft-micro;
-  src: url("/font/minecraft-micro.ttf") format("truetype");
-}
-@font-face {
-  font-family: minecraft-simple;
-  src: url("/font/minecraftSimple.woff2") format("truetype");
-}
+@use "./fonts.scss";
 
 @keyframes marquee {
   0% {
@@ -166,6 +155,7 @@
                 animation-play-state: paused;
               }
             }
+
           }
         }
       }
