@@ -43,21 +43,44 @@
     headingToId: null as string | null,
     lastLeftFeatureId: null as string | null,
     playerPosition: null as Position | null,
+    speed: 8,
     lineColor: "#666666",
+    lineTextColor: "#ffffff",
   });
 
-  function extractLineColor(tags: any[]): string {
-    if (!Array.isArray(tags)) return "#666666";
-    const transferTag = tags.find((t) =>
-      (typeof t === "string" ? t : t.name)?.includes("tr:"),
-    );
-    return typeof transferTag === "object"
-      ? transferTag?.backgroundColor || "#666666"
-      : "#666666";
+  function getTagName(tag: Tag | string): string {
+    const name = typeof tag === "string" ? tag : (tag.name ?? "");
+    const separator = name.indexOf(":");
+    return separator < 0 ? name : name.slice(0, separator);
   }
 
-  function getTagString(tag: Tag | string): string {
-    return typeof tag === "string" ? tag : (tag.name ?? "");
+  function getTagValues(tag: Tag | string): string[] {
+    if (typeof tag !== "string" && Array.isArray(tag.values)) {
+      return tag.values;
+    }
+
+    const value = typeof tag === "string" ? tag : (tag.name ?? "");
+    const separator = value.indexOf(":");
+    return separator < 0
+      ? []
+      : value
+          .slice(separator + 1)
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+  }
+
+  function getTagValue(tags: Tag[], name: string): string | undefined {
+    const tag = tags.find((candidate) => getTagName(candidate) === name);
+    return tag ? getTagValues(tag)[0] : undefined;
+  }
+
+  function extractLineColor(tags: Tag[]): string {
+    return getTagValue(tags, "backgroundColor") || "#666666";
+  }
+
+  function extractLineTextColor(tags: Tag[]): string {
+    return getTagValue(tags, "textColor") || "#ffffff";
   }
 
   function getTaggedAudioFiles(
@@ -65,10 +88,8 @@
     prefix: string,
   ): string[] {
     return (station?.tags ?? [])
-      .filter((tag) => getTagString(tag).startsWith(`${prefix}:`))
-      .flatMap((tag) => getTagString(tag).slice(prefix.length + 1).split(","))
-      .map((filename) => filename.trim())
-      .filter(Boolean);
+      .filter((tag) => getTagName(tag) === prefix)
+      .flatMap(getTagValues);
   }
 
   function playAudioFile(filename: string): Promise<void> {
@@ -135,19 +156,47 @@
     );
   }
 
-  function updateRouteState(rawPayload: any): PlayerRoute | null {
-    const data: PlayerRoute = rawPayload?.playerRoute ?? rawPayload;
+  function updateRouteState(envelope: any): PlayerRoute | null {
+    const data: PlayerRoute = envelope?.playerRoute ?? envelope;
     if (!data?.route) return null;
 
     routeData.stations = data.route.checkpoints || [];
     routeData.routeName = data.route.name || "M1";
     routeData.lineColor = extractLineColor(data.route.tags || []);
-    routeData.currentFeatureId = data.currentFeature?.id ?? null;
-    routeData.headingToId = data.headingTo?.id ?? null;
-    routeData.lastLeftFeatureId = data.lastLeftFeatureId ?? null;
-    routeData.playerPosition = data.position?.actualPosition ?? null;
+    routeData.lineTextColor = extractLineTextColor(data.route.tags || []);
+    routeData.currentFeatureId = getValidFeatureId(data.currentFeature?.id);
+    routeData.headingToId = getValidFeatureId(
+      data.headingTo?.id ?? envelope?.nextStation?.id,
+    );
+    routeData.lastLeftFeatureId = getValidFeatureId(data.lastLeftFeatureId);
+    updatePlayerPosition(data.position);
 
     return data;
+  }
+
+  function getValidFeatureId(id: string | null | undefined): string | null {
+    return id && id !== "00000000-0000-0000-0000-000000000000" ? id : null;
+  }
+
+  function getActualPosition(
+    position: PlayerPosition | Position | null | undefined,
+  ): Position | null {
+    if (!position) return null;
+    return "x" in position ? position : (position.actualPosition ?? null);
+  }
+
+  function updatePlayerPosition(
+    position: PlayerPosition | Position | null | undefined,
+  ) {
+    const actualPosition = getActualPosition(position);
+    routeData.playerPosition = actualPosition;
+
+    if (
+      typeof actualPosition?.speed === "number" &&
+      Number.isFinite(actualPosition.speed)
+    ) {
+      routeData.speed = actualPosition.speed;
+    }
   }
 
   function resetRouteState() {
@@ -159,18 +208,35 @@
   }
 
   function getPayload<T>(rawPayload: any): T {
-    return rawPayload?.playerRoute ?? rawPayload;
+    const normalized = normalizePayload(rawPayload);
+    return normalized?.playerRoute ?? normalized;
+  }
+
+  function normalizePayload(value: any): any {
+    if (Array.isArray(value)) return value.map(normalizePayload);
+    if (value === null || typeof value !== "object") return value;
+
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [
+        key ? key[0].toLowerCase() + key.slice(1) : key,
+        normalizePayload(child),
+      ]),
+    );
   }
 
   function handleStationUpdate(
     rawPayload: any,
     type: "current" | "next",
   ) {
-    const route = updateRouteState(getPayload<PlayerRoute>(rawPayload));
+    const envelope = normalizePayload(rawPayload);
+    const route = updateRouteState(envelope);
     if (!route) return;
 
-    const station = type === "current" ? route.currentFeature : route.headingTo;
-    const stationId = station?.id ?? null;
+    const station =
+      type === "current"
+        ? route.currentFeature
+        : (envelope?.nextStation ?? route.headingTo);
+    const stationId = getValidFeatureId(station?.id);
     const announcedId =
       type === "current" ? announcedStationId : announcedNextStationId;
 
@@ -201,8 +267,10 @@
     });
 
     connection.on("OnPositionUpdate", (rawPayload) => {
-      const data: PlayerPosition = rawPayload?.playerPosition ?? rawPayload;
-      routeData.playerPosition = data?.actualPosition ?? null;
+      const normalized = normalizePayload(rawPayload);
+      const data: PlayerPosition | Position =
+        normalized?.playerPosition ?? normalized;
+      updatePlayerPosition(data);
     });
   }
 
@@ -413,7 +481,9 @@
         headingToId={routeData.headingToId}
         lastLeftFeatureId={routeData.lastLeftFeatureId}
         playerPosition={routeData.playerPosition}
+        speed={routeData.speed}
         lineColor={routeData.lineColor}
+        lineTextColor={routeData.lineTextColor}
       />
     </div>
   </div>

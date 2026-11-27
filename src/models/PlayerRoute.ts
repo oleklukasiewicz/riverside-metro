@@ -5,17 +5,29 @@ export interface Position {
   x: number;
   y: number;
   z: number;
+  speed?: number;
+  isInMinecart?: boolean;
   time?: Date | string | null;
 }
 export interface Tag {
   name?: string;
+  values?: string[] | null;
   backgroundColor?: string;
   textColor?: string;
 }
+
+export interface Transfer {
+  id: string;
+  name: string;
+  isRailway: boolean;
+  tags: Tag[];
+}
+
 export interface Feature {
   id: string;
   name: string;
   tags: Tag[];
+  transfers?: Transfer[] | null;
 
   startPosition?: Position | null;
   endPosition?: Position | null;
@@ -44,13 +56,13 @@ export interface Route {
   name: string;
   checkpoints: Feature[];
   isRailway: boolean;
-  tags: string[];
+  tags: Tag[];
 }
 
 export interface PlayerRoute {
   username: string;
   route: Route;
-  position: PlayerPosition;
+  position: PlayerPosition | Position;
   currentFeature: Feature | null;
   headingTo: Feature | null;
   offRouteSince: Date | string | null;

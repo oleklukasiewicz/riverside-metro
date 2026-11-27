@@ -1,6 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { Feature, Position, Tag } from "../../../models/PlayerRoute";
+  import type {
+    Feature,
+    Position,
+    Tag,
+  } from "../../../models/PlayerRoute";
 
   interface DistrictGroup {
     name: string;
@@ -20,11 +24,11 @@
     annoucementDuration = 5000,
     showDistricts = true,
     showTime = true,
-    districtPrefix = "d:",
-    transferPrefix = "tr:",
-    timePrefix = "t:",
+    districtPrefix = "d",
+    transferPrefix = "tr",
+    timePrefix = "t",
     speed = 8,
-    dwellTimeSeconds = 5,
+    dwellTimeSeconds = 2,
   } = $props();
 
   let isAnnouncementActive = $state(false);
@@ -53,6 +57,13 @@
     ) {
       return { x: obj.centerX, y: obj.centerY, z: obj.centerZ };
     }
+    if (obj.startPosition && obj.endPosition) {
+      return {
+        x: (obj.startPosition.x + obj.endPosition.x) / 2,
+        y: (obj.startPosition.y + obj.endPosition.y) / 2,
+        z: (obj.startPosition.z + obj.endPosition.z) / 2,
+      };
+    }
     return null;
   };
 
@@ -69,30 +80,43 @@
   let idxMap = $derived(new Map(stations.map((s, i) => [s.id, i])));
   const getIdx = (id: string | null) => (id ? (idxMap.get(id) ?? -1) : -1);
 
-  const getTagString = (tag: Tag | string): string =>
-    typeof tag === "string" ? tag : (tag.name ?? "");
+  const getTagName = (tag: Tag | string): string => {
+    const name = typeof tag === "string" ? tag : (tag.name ?? "");
+    const separator = name.indexOf(":");
+    return separator < 0 ? name : name.slice(0, separator);
+  };
 
-  let tagRegexes = $derived({
-    district: new RegExp(`^${districtPrefix}`),
-    transfer: new RegExp(transferPrefix, "g"),
-    time: new RegExp(`^${timePrefix}`),
-  });
+  const getTagValues = (tag: Tag | string): string[] => {
+    if (typeof tag !== "string" && Array.isArray(tag.values)) {
+      return tag.values;
+    }
+
+    const value = typeof tag === "string" ? tag : (tag.name ?? "");
+    const separator = value.indexOf(":");
+    return separator < 0
+      ? []
+      : value
+          .slice(separator + 1)
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+  };
+
+  const getTagValue = (
+    tags: Tag[],
+    name: string,
+  ): string | undefined => {
+    const tag = tags.find((candidate) => getTagName(candidate) === name);
+    return tag ? getTagValues(tag)[0] : undefined;
+  };
 
   const getDistrictName = (station: Feature): string | null => {
-    const tag = station.tags?.find((t) =>
-      getTagString(t).startsWith(districtPrefix),
-    );
-    return tag
-      ? getTagString(tag).replace(tagRegexes.district, "").trim()
-      : null;
+    return getTagValue(station.tags ?? [], districtPrefix) ?? null;
   };
 
   const getManualTime = (station: Feature): string | null => {
-    const tag = station.tags?.find((t) =>
-      getTagString(t).startsWith(timePrefix),
-    );
-    if (!tag) return null;
-    const val = getTagString(tag).replace(tagRegexes.time, "").trim();
+    const val = getTagValue(station.tags ?? [], timePrefix);
+    if (!val) return null;
     return /^\d+$/.test(val) ? `${val}'` : val;
   };
 
@@ -113,16 +137,29 @@
           : 0,
   );
 
-  let activeTags = $derived(
-    (mode === 1 ? currentStation : mode === 2 ? headingToStation : null)?.tags
-      ?.filter((tag) => getTagString(tag).includes(transferPrefix))
-      .map((tag) => ({
-        name: getTagString(tag).replace(tagRegexes.transfer, "").trim(),
-        backgroundColor:
-          typeof tag === "object" ? tag.backgroundColor : undefined,
-        textColor: typeof tag === "object" ? tag.textColor : undefined,
-      })) ?? [],
-  );
+  let activeTags = $derived.by(() => {
+    const station =
+      mode === 2 ? headingToStation : currentStation;
+    const transfers =
+      station?.transfers?.map((transfer) => ({
+        name: transfer.name,
+        backgroundColor: getTagValue(transfer.tags, "backgroundColor"),
+        textColor: getTagValue(transfer.tags, "textColor"),
+      })) ?? [];
+
+    const legacyTransfers = (station?.tags ?? [])
+      .filter((tag) => getTagName(tag) === transferPrefix)
+      .flatMap((tag) =>
+        getTagValues(tag).map((name) => ({
+          name,
+          backgroundColor:
+            typeof tag === "string" ? undefined : tag.backgroundColor,
+          textColor: typeof tag === "string" ? undefined : tag.textColor,
+        })),
+      );
+
+    return [...transfers, ...legacyTransfers];
+  });
 
   let isForward = $derived(
     lastLeftIdx !== -1 && nextIdx !== -1
@@ -138,11 +175,12 @@
     const activeStation = mode === 1 ? currentStation : headingToStation;
     if (!activeStation?.tags) return null;
 
-    const tags = activeStation.tags.map(getTagString);
+    const tags = activeStation.tags;
     let side: "l" | "r" | null = "l";
 
-    if (tags.includes("plat:l")) side = "l";
-    else if (tags.includes("plat:r")) side = "r";
+    const platform = getTagValue(tags, "plat");
+    if (platform === "l") side = "l";
+    else if (platform === "r") side = "r";
     return side;
   });
 
