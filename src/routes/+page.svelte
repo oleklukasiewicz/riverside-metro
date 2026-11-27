@@ -11,6 +11,7 @@
   } from "../models/PlayerRoute";
   import TextBox from "$lib/components/TextBox/TextBox.svelte";
   import Button from "$lib/components/Button/Button.svelte";
+  import type { MetroRouteData } from "$lib/components/MetroRoute/types";
 
   type HelloResponse =
     | boolean
@@ -36,11 +37,12 @@
 
   let gpsAapi = "/api/routeHub";
 
-  let routeData = $state({
+  let routeData = $state<MetroRouteData>({
     routeName: "",
-    stations: [] as Feature[],
+    stations: [],
     currentFeatureId: null as string | null,
     headingToId: null as string | null,
+    headingToStation: null as Feature | null,
     lastLeftFeatureId: null as string | null,
     playerPosition: null as Position | null,
     speed: 8,
@@ -165,8 +167,12 @@
     routeData.lineColor = extractLineColor(data.route.tags || []);
     routeData.lineTextColor = extractLineTextColor(data.route.tags || []);
     routeData.currentFeatureId = getValidFeatureId(data.currentFeature?.id);
+    routeData.headingToStation =
+      envelope?.nextStation ?? data.headingTo ?? null;
     routeData.headingToId = getValidFeatureId(
-      data.headingTo?.id ?? envelope?.nextStation?.id,
+      routeData.headingToStation?.id ??
+        data.headingTo?.id ??
+        envelope?.nextStation?.id,
     );
     routeData.lastLeftFeatureId = getValidFeatureId(data.lastLeftFeatureId);
     updatePlayerPosition(data.position);
@@ -202,6 +208,7 @@
   function resetRouteState() {
     routeData.currentFeatureId = null;
     routeData.headingToId = null;
+    routeData.headingToStation = null;
     routeData.lastLeftFeatureId = null;
     announcedStationId = null;
     announcedNextStationId = null;
@@ -474,17 +481,7 @@
           Enter a metro line and travel to display the route.
         </div>
       {/if}
-      <MetroRoute
-        routeName={routeData.routeName}
-        stations={routeData.stations}
-        currentFeatureId={routeData.currentFeatureId}
-        headingToId={routeData.headingToId}
-        lastLeftFeatureId={routeData.lastLeftFeatureId}
-        playerPosition={routeData.playerPosition}
-        speed={routeData.speed}
-        lineColor={routeData.lineColor}
-        lineTextColor={routeData.lineTextColor}
-      />
+      <MetroRoute data={routeData} />
     </div>
   </div>
 </main>

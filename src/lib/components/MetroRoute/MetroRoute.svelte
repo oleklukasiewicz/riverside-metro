@@ -1,442 +1,234 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import "./MetroRoute.scss";
+  import type { Feature, Position } from "../../../models/PlayerRoute";
+  import RouteHeader from "./RouteHeader.svelte";
+  import RouteMap from "./RouteMap.svelte";
+  import {
+    getDistance,
+    getDistrictGroups,
+    getManualTime,
+    getTagName,
+    getTagValue,
+    getTagValues,
+  } from "./routeHelpers";
   import type {
-    Feature,
-    Position,
-    Tag,
-  } from "../../../models/PlayerRoute";
+    MetroRouteData,
+    MetroRouteOptions,
+    RouteHeaderData,
+    RouteMapData,
+    TransferBadge,
+  } from "./types";
 
-  interface DistrictGroup {
-    name: string;
-    startIndex: number;
-    count: number;
-  }
+  const defaultOptions: MetroRouteOptions = {
+    announcementDuration: 5000,
+    showDistricts: true,
+    showTime: true,
+    districtPrefix: "d",
+    transferPrefix: "tr",
+    timePrefix: "t",
+    dwellTimeSeconds: 2,
+  };
 
-  let {
-    routeName = "",
-    stations = [] as Feature[],
-    currentFeatureId = null as string | null,
-    headingToId = null as string | null,
-    lastLeftFeatureId = null as string | null,
-    playerPosition = null as Position | null,
-    lineColor = "#666666",
-    lineTextColor = "#ffffff",
-    annoucementDuration = 5000,
-    showDistricts = true,
-    showTime = true,
-    districtPrefix = "d",
-    transferPrefix = "tr",
-    timePrefix = "t",
-    speed = 8,
-    dwellTimeSeconds = 2,
+  let { data, options = {} }: {
+    data: MetroRouteData;
+    options?: Partial<MetroRouteOptions>;
   } = $props();
-
+  let config = $derived({ ...defaultOptions, ...options });
   let isAnnouncementActive = $state(false);
 
   $effect(() => {
-    if (!currentFeatureId && !headingToId) {
+    if (!data.currentFeatureId && !data.headingToId) {
       isAnnouncementActive = false;
       return;
     }
+
     isAnnouncementActive = true;
     const timer = setTimeout(
       () => (isAnnouncementActive = false),
-      annoucementDuration,
+      config.announcementDuration,
     );
     return () => clearTimeout(timer);
   });
 
-  const getPos = (obj: Feature | Position | null): Position | null => {
-    if (!obj) return null;
-    if ("x" in obj) return obj as Position;
-    if (obj.centerPosition) return obj.centerPosition;
-    if (
-      typeof obj.centerX === "number" &&
-      typeof obj.centerY === "number" &&
-      typeof obj.centerZ === "number"
-    ) {
-      return { x: obj.centerX, y: obj.centerY, z: obj.centerZ };
-    }
-    if (obj.startPosition && obj.endPosition) {
-      return {
-        x: (obj.startPosition.x + obj.endPosition.x) / 2,
-        y: (obj.startPosition.y + obj.endPosition.y) / 2,
-        z: (obj.startPosition.z + obj.endPosition.z) / 2,
-      };
-    }
-    return null;
-  };
-
-  const getDistance = (
-    a: Feature | Position | null,
-    b: Feature | Position | null,
-  ): number => {
-    const p1 = getPos(a);
-    const p2 = getPos(b);
-    if (!p1 || !p2) return 0;
-    return Math.hypot(p2.x - p1.x, p2.y - p1.y, p2.z - p1.z);
-  };
-
-  let idxMap = $derived(new Map(stations.map((s, i) => [s.id, i])));
-  const getIdx = (id: string | null) => (id ? (idxMap.get(id) ?? -1) : -1);
-
-  const getTagName = (tag: Tag | string): string => {
-    const name = typeof tag === "string" ? tag : (tag.name ?? "");
-    const separator = name.indexOf(":");
-    return separator < 0 ? name : name.slice(0, separator);
-  };
-
-  const getTagValues = (tag: Tag | string): string[] => {
-    if (typeof tag !== "string" && Array.isArray(tag.values)) {
-      return tag.values;
-    }
-
-    const value = typeof tag === "string" ? tag : (tag.name ?? "");
-    const separator = value.indexOf(":");
-    return separator < 0
-      ? []
-      : value
-          .slice(separator + 1)
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean);
-  };
-
-  const getTagValue = (
-    tags: Tag[],
-    name: string,
-  ): string | undefined => {
-    const tag = tags.find((candidate) => getTagName(candidate) === name);
-    return tag ? getTagValues(tag)[0] : undefined;
-  };
-
-  const getDistrictName = (station: Feature): string | null => {
-    return getTagValue(station.tags ?? [], districtPrefix) ?? null;
-  };
-
-  const getManualTime = (station: Feature): string | null => {
-    const val = getTagValue(station.tags ?? [], timePrefix);
-    if (!val) return null;
-    return /^\d+$/.test(val) ? `${val}'` : val;
-  };
-
-  let currentIdx = $derived(getIdx(currentFeatureId));
-  let nextIdx = $derived(getIdx(headingToId));
-  let lastLeftIdx = $derived(getIdx(lastLeftFeatureId));
-
-  let currentStation = $derived(stations[currentIdx]);
-  let headingToStation = $derived(stations[nextIdx]);
-
-  let mode = $derived(
-    !isAnnouncementActive
-      ? 0
-      : currentFeatureId !== null
-        ? 1
-        : headingToId !== null
-          ? 2
-          : 0,
+  let indexById = $derived(
+    new Map(data.stations.map((station, index) => [station.id, index])),
   );
+  const getIndex = (id: string | null) =>
+    id ? (indexById.get(id) ?? -1) : -1;
 
-  let activeTags = $derived.by(() => {
-    const station =
-      mode === 2 ? headingToStation : currentStation;
-    const transfers =
-      station?.transfers?.map((transfer) => ({
-        name: transfer.name,
-        backgroundColor: getTagValue(transfer.tags, "backgroundColor"),
-        textColor: getTagValue(transfer.tags, "textColor"),
-      })) ?? [];
-
-    const legacyTransfers = (station?.tags ?? [])
-      .filter((tag) => getTagName(tag) === transferPrefix)
-      .flatMap((tag) =>
-        getTagValues(tag).map((name) => ({
-          name,
-          backgroundColor:
-            typeof tag === "string" ? undefined : tag.backgroundColor,
-          textColor: typeof tag === "string" ? undefined : tag.textColor,
-        })),
-      );
-
-    return [...transfers, ...legacyTransfers];
-  });
+  let currentIndex = $derived(getIndex(data.currentFeatureId));
+  let nextIndex = $derived(getIndex(data.headingToId));
+  let lastLeftIndex = $derived(getIndex(data.lastLeftFeatureId));
+  let currentStation = $derived(data.stations[currentIndex]);
+  let nextStation = $derived(
+    data.headingToStation?.id === data.headingToId
+      ? data.headingToStation
+      : data.stations[nextIndex],
+  );
+  let mode = $derived.by(
+    (): RouteHeaderData["mode"] =>
+      !isAnnouncementActive
+        ? 0
+        : data.currentFeatureId !== null
+          ? 1
+          : data.headingToId !== null
+            ? 2
+            : 0,
+  );
 
   let isForward = $derived(
-    lastLeftIdx !== -1 && nextIdx !== -1
-      ? nextIdx >= lastLeftIdx
-      : currentIdx !== -1 && nextIdx !== -1
-        ? nextIdx >= currentIdx
-        : nextIdx > 0 || nextIdx === -1,
+    lastLeftIndex !== -1 && nextIndex !== -1
+      ? nextIndex >= lastLeftIndex
+      : currentIndex !== -1 && nextIndex !== -1
+        ? nextIndex >= currentIndex
+        : nextIndex > 0 || nextIndex === -1,
   );
-
-  // Wykrywanie strony peronu z tagów plat:l lub plat:r z uwzględnieniem kierunku pociągu
-  let platformSide = $derived.by(() => {
-    if (mode === 0) return null;
-    const activeStation = mode === 1 ? currentStation : headingToStation;
-    if (!activeStation?.tags) return null;
-
-    const tags = activeStation.tags;
-    let side: "l" | "r" | null = "l";
-
-    const platform = getTagValue(tags, "plat");
-    if (platform === "l") side = "l";
-    else if (platform === "r") side = "r";
-    return side;
-  });
-
   let displayStations = $derived(
-    isForward ? stations : stations.slice().reverse(),
+    isForward ? data.stations : data.stations.slice().reverse(),
   );
-
-  let refIdx = $derived(
-    currentIdx !== -1
-      ? currentIdx
-      : lastLeftIdx !== -1
-        ? lastLeftIdx
+  let referenceIndex = $derived(
+    currentIndex !== -1
+      ? currentIndex
+      : lastLeftIndex !== -1
+        ? lastLeftIndex
         : isForward
-          ? nextIdx - 1
-          : nextIdx + 1,
+          ? nextIndex - 1
+          : nextIndex + 1,
   );
-
   const isPassed = (id: string) => {
-    const i = getIdx(id);
-    return i !== -1 && (isForward ? i <= refIdx : i >= refIdx);
+    const index = getIndex(id);
+    return index !== -1 && (isForward ? index <= referenceIndex : index >= referenceIndex);
   };
 
   let upcomingStations = $derived(
-    displayStations.filter((s) => s.id === currentFeatureId || !isPassed(s.id)),
+    displayStations.filter(
+      (station) =>
+        station.id === data.currentFeatureId || !isPassed(station.id),
+    ),
   );
-  let fullRouteText = $derived(upcomingStations.map((s) => s.name).join(" - "));
+  let fullRouteText = $derived(
+    upcomingStations.map((station) => station.name).join(" - "),
+  );
   let terminalStation = $derived(upcomingStations.at(-1)?.name ?? "");
 
-  let isOverflowing = $state(false);
+  let activeStation = $derived(mode === 2 ? nextStation : currentStation);
+  let activeTransfers = $derived.by(() => {
+    if (mode === 0) return [];
 
-  function tickerObserver(node: HTMLElement, fullText: string) {
-    let resizeObs: ResizeObserver;
+    const stations =
+      mode === 2
+        ? [data.stations[nextIndex], data.headingToStation]
+        : [currentStation];
+    const transfers = new Map<string, TransferBadge>();
 
-    async function update() {
-      await tick();
-      const span = node.querySelector<HTMLElement>(".ticker-content span");
-      if (span) {
-        isOverflowing = span.getBoundingClientRect().width > node.clientWidth;
+    const addTransfer = (transfer: TransferBadge) => {
+      if (!transfer.name) return;
+      const existing = transfers.get(transfer.name);
+      transfers.set(transfer.name, {
+        name: transfer.name,
+        backgroundColor:
+          existing?.backgroundColor ?? transfer.backgroundColor,
+        textColor: existing?.textColor ?? transfer.textColor,
+      });
+    };
+
+    for (const station of stations) {
+      if (!station) continue;
+
+      for (const transfer of station.transfers ?? []) {
+        addTransfer({
+          name: transfer.name,
+          backgroundColor: getTagValue(transfer.tags, "backgroundColor"),
+          textColor: getTagValue(transfer.tags, "textColor"),
+        });
+      }
+
+      for (const tag of station.tags ?? []) {
+        if (getTagName(tag) !== config.transferPrefix) continue;
+        for (const name of getTagValues(tag)) {
+          addTransfer({
+            name,
+            backgroundColor:
+              typeof tag === "string" ? undefined : tag.backgroundColor,
+            textColor: typeof tag === "string" ? undefined : tag.textColor,
+          });
+        }
       }
     }
 
-    update();
-    resizeObs = new ResizeObserver(update);
-    resizeObs.observe(node);
-    document.fonts?.ready.then(update);
-
-    return {
-      update,
-      destroy() {
-        resizeObs.disconnect();
-      },
-    };
-  }
+    return [...transfers.values()];
+  });
+  let platformSide = $derived.by((): RouteHeaderData["platformSide"] => {
+    if (mode === 0 || !activeStation?.tags) return null;
+    const platform = getTagValue(activeStation.tags, "plat");
+    return platform === "r" ? "r" : "l";
+  });
 
   let calculatedTimes = $derived.by(() => {
     const times = new Map<string, string>();
-    if (!showTime) return times;
+    if (!config.showTime) return times;
 
     let accumulatedSeconds = 0;
-    let prevPoint: Feature | Position | null = playerPosition;
-    const effectiveSpeed = Math.max(speed, 1);
+    let previousPoint: Feature | Position | null = data.playerPosition;
+    const effectiveSpeed = Math.max(data.speed, 1);
 
     for (const station of displayStations) {
-      const manualTime = getManualTime(station);
+      const manualTime = getManualTime(station, config.timePrefix);
       if (manualTime) {
         times.set(station.id, manualTime);
         continue;
       }
 
-      if (isPassed(station.id) && station.id !== currentFeatureId) continue;
+      if (isPassed(station.id) && station.id !== data.currentFeatureId) continue;
 
-      if (station.id === currentFeatureId) {
+      if (station.id === data.currentFeatureId) {
         times.set(station.id, "0''");
-        prevPoint = station;
+        previousPoint = station;
         accumulatedSeconds = 0;
         continue;
       }
 
-      const dist = getDistance(prevPoint, station);
+      const distance = getDistance(previousPoint, station);
       accumulatedSeconds +=
-        dist / effectiveSpeed +
-        (prevPoint !== playerPosition ? dwellTimeSeconds : 0);
+        distance / effectiveSpeed +
+        (previousPoint !== data.playerPosition ? config.dwellTimeSeconds : 0);
       times.set(station.id, `${Math.floor(accumulatedSeconds)}''`);
-
-      prevPoint = station;
+      previousPoint = station;
     }
 
     return times;
   });
 
-  let districtGroups = $derived.by(() => {
-    const groups: DistrictGroup[] = [];
-    if (displayStations.length === 0) return groups;
+  let headerData = $derived({
+    mode,
+    routeName: data.routeName,
+    lineColor: data.lineColor,
+    lineTextColor: data.lineTextColor,
+    platformSide,
+    terminalStation,
+    fullRouteText,
+    stationName: activeStation?.name ?? "",
+    transfers: activeTransfers,
+  } satisfies RouteHeaderData);
 
-    let currentDistrict = getDistrictName(displayStations[0]) || "";
-    let startIndex = 0;
-    let count = 1;
-
-    for (let i = 1; i < displayStations.length; i++) {
-      const dName = getDistrictName(displayStations[i]) || "";
-      if (dName === currentDistrict) {
-        count++;
-      } else {
-        if (currentDistrict)
-          groups.push({ name: currentDistrict, startIndex, count });
-        currentDistrict = dName;
-        startIndex = i;
-        count = 1;
-      }
-    }
-    if (currentDistrict)
-      groups.push({ name: currentDistrict, startIndex, count });
-    return groups;
-  });
+  let mapData = $derived({
+    lineColor: data.lineColor,
+    showDistricts: config.showDistricts,
+    showTime: config.showTime,
+    districts: getDistrictGroups(displayStations, config.districtPrefix),
+    stations: displayStations.map((station, index) => ({
+      id: station.id,
+      name: station.name,
+      isPassed: isPassed(station.id),
+      isCurrent: station.id === data.currentFeatureId,
+      isTerminal: index === 0 || index === displayStations.length - 1,
+      time: calculatedTimes.get(station.id),
+    })),
+  } satisfies RouteMapData);
 </script>
 
 <div class="metro-route">
-  <div class="header">
-    {#if mode === 1 && platformSide}
-      <div
-        class="platform-indicator plat-{platformSide}"
-        style="background-color: {lineColor}; color: {lineTextColor};"
-      >
-        <div class="arrow-stream">
-          <img src="/icon/arrow.svg" alt="Platform Arrow" class="pixel-arrow" />
-          <img src="/icon/arrow.svg" alt="Platform Arrow" class="pixel-arrow" />
-          <img src="/icon/arrow.svg" alt="Platform Arrow" class="pixel-arrow" />
-          <img src="/icon/arrow.svg" alt="Platform Arrow" class="pixel-arrow" />
-        </div>
-      </div>
-    {:else}
-      <div
-        class="route-name"
-        style="background-color: {lineColor}; color: {lineTextColor};"
-      >
-        <span>{routeName}</span>
-      </div>
-    {/if}
-
-    <div class="route-info">
-      {#if mode === 0}
-        <div class="route-stats mode">
-          <span class="title">-> {terminalStation}</span>
-          <div class="route-checkpoints content">
-            <span class="route-label">Route:</span>
-            <div
-              class="ticker-wrap"
-              use:tickerObserver={fullRouteText}
-              class:should-scroll={isOverflowing}
-            >
-              <div class="ticker-content">
-                <span>{fullRouteText}</span>
-                {#if isOverflowing}
-                  <span>{fullRouteText}</span>
-                {/if}
-              </div>
-            </div>
-          </div>
-        </div>
-      {:else}
-        <div class="{mode === 1 ? 'current' : 'next'}-station mode">
-          <span class="title">{mode === 1 ? "THIS IS:" : "NEXT STATION:"}</span>
-          <span class="content"
-            >{(mode === 1 ? currentStation : headingToStation)?.name ??
-              ""}</span
-          >
-        </div>
-      {/if}
-    </div>
-  </div>
-
-  <div class="transfers">
-    {#if activeTags.length > 0}
-      <span>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 19 19"
-          width="38"
-          height="38"
-          shape-rendering="crispEdges"
-        >
-          <path
-            fill="currentColor"
-            d="M1 6h7v7H1zM2 7h5v5H2z"
-            fill-rule="evenodd"
-          />
-          <path fill="currentColor" d="M3 8h3v3H3z" />
-          <path fill="currentColor" d="M8 9h8v1H8z" />
-          <path
-            fill="currentColor"
-            d="M12 6h1v1h-1z M12 12h1v1h-1z M13 7h1v1h-1z M13 11h1v1h-1z M14 8h1v1h-1z M14 10h1v1h-1z M15 9h1v1h-1z"
-          />
-        </svg>
-      </span>
-      {#each activeTags as tag}
-        {#if tag.name}
-          <div
-            class="transfer-badge"
-            style="background-color: {tag.backgroundColor ||
-              '#666'}; color: {tag.textColor || '#fff'};"
-          >
-            <span>{tag.name}</span>
-          </div>
-        {/if}
-      {/each}
-    {/if}
-  </div>
-
-  <div class="route">
-    <div
-      class="metro-display"
-      style="--line-color: {lineColor}; --total-stations: {displayStations.length};"
-    >
-      <div class="line-map">
-        {#each displayStations as station, index}
-          {@const stationTime = calculatedTimes.get(station.id)}
-          <div
-            class="station-item"
-            class:is-passed={isPassed(station.id)}
-            class:is-current={station.id === currentFeatureId}
-            class:is-terminal={index === 0 ||
-              index === displayStations.length - 1}
-          >
-            <div class="station-name">{station.name}</div>
-            <div class="node-cutout"></div>
-            <div class="node"><div class="inner-dot"></div></div>
-
-            <div class="station-time">
-              {#if showTime && stationTime && (!isPassed(station.id) || station.id === currentFeatureId)}
-                {stationTime}
-              {/if}
-            </div>
-          </div>
-        {/each}
-
-        {#if showDistricts}
-          <div class="districts-bar">
-            {#each districtGroups as group}
-              <div
-                class="district-block"
-                class:is-first={group.startIndex === 0}
-                class:is-last={group.startIndex + group.count ===
-                  displayStations.length}
-                style="--start-idx: {group.startIndex}; --span-count: {group.count};"
-              >
-                <span class="district-title">{group.name}</span>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    </div>
-  </div>
+  <RouteHeader data={headerData} />
+  <RouteMap data={mapData} />
   <div class="footer"></div>
 </div>
-
-<style lang="scss">
-  @import "./MetroRoute.scss";
-</style>
