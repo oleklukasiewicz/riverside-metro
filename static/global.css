@@ -121,3 +121,9 @@ main {
 #metro-route-wrapper {
   height: 100%;
 }
+.separator {
+  display: block;
+  min-width: 1px;
+  min-height: 20px;
+  border-left: 2px solid var(--color-theme-D6, var(--color-font-theme));
+}

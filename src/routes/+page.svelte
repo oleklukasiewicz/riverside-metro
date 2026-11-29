@@ -19,8 +19,6 @@
     | {
         isTracked?: boolean;
         tracked?: boolean;
-        routes?: Route[] | null;
-        Routes?: Route[] | null;
       }
     | null;
   type AudioQueueItem = { filename: string } | { delayMs: number };
@@ -30,7 +28,7 @@
   let targetUsername = $state("");
   let trackedUsername = $state("");
   let networkRoutes = $state<Route[]>([]);
-  let isSchematicView = $state(false);
+  let isSchematicView = $state(true);
   let trackingMessage = $state("");
   let isCheckingTracking = $state(false);
 
@@ -214,6 +212,8 @@
   }
 
   function resetRouteState() {
+    routeData.routeName = "";
+    routeData.stations = [];
     routeData.currentFeatureId = null;
     routeData.headingToId = null;
     routeData.headingToStation = null;
@@ -340,10 +340,10 @@
       if (trackedUsername && trackedUsername !== username) {
         await activeConnection.invoke("UntrackUser", trackedUsername);
         trackedUsername = "";
+        resetRouteState();
       }
 
       await activeConnection.invoke("TrackUser", username);
-      networkRoutes = [];
       isCheckingTracking = true;
       trackingMessage = "";
 
@@ -358,19 +358,12 @@
 
       if (isTracked === false) {
         trackedUsername = "";
-        networkRoutes = [];
-        trackingMessage = `Player "${username}" is not being tracked. Please use /map show in-game, enter a metro line and move to display the route.`;
+        resetRouteState();
+        trackingMessage = "";
         return;
       }
 
       if (isTracked === true) {
-        networkRoutes =
-          typeof helloResponse === "object" && helloResponse !== null
-            ? (helloResponse.routes ?? helloResponse.Routes ?? [])
-            : [];
-        if (networkRoutes.length > 0 && routeData.stations.length === 0) {
-          isSchematicView = true;
-        }
         trackedUsername = username;
         trackingMessage = "";
         return;
@@ -379,7 +372,6 @@
       throw new Error("Invalid response from the Hello method.");
     } catch (error) {
       trackedUsername = "";
-      networkRoutes = [];
       trackingMessage = `Unable to check player "${username}".`;
       console.error("Tracking check failed", error);
     } finally {
@@ -456,6 +448,20 @@
     ) {
       gpsAapi = "https://localhost:7194/routeHub";
     }
+
+    const activeConnection = await ensureConnection();
+    if (!activeConnection) return;
+
+    try {
+      const routes = await activeConnection.invoke<Route[]>("GetNetworkRoutes");
+      if (!Array.isArray(routes)) {
+        throw new Error("GetNetworkRoutes returned an invalid response.");
+      }
+      networkRoutes = routes;
+    } catch (error) {
+      trackingMessage = "Unable to load the full metro schematic.";
+      console.error("Initial schematic load failed", error);
+    }
   });
 
   onDestroy(() => {
@@ -464,50 +470,63 @@
   });
 </script>
 
-<main>
-  <p><strong>Status:</strong> {status}</p>
-
-  <div>
-    <div style="display: flex; gap: 0.5rem; margin-bottom: 12px;">
-      <TextBox
-        bind:value={targetUsername}
-        placeholder="Username"
-        oninput={() => (targetUsername = targetUsername.trim())}
-      />
+<main class="page">
+  <div class="controls">
+    <div class="track-controls">
+      <div class="username-input">
+        <TextBox
+          bind:value={targetUsername}
+          placeholder="Username"
+          oninput={() => (targetUsername = targetUsername.trim())}
+        />
+      </div>
       <Button
+        size="small"
         onclick={startTracking}
         disabled={!targetUsername.trim() || isCheckingTracking}
       >
         {isCheckingTracking ? "Checking..." : "Track"}
       </Button>
-      <Button onclick={togglePictureInPicture}>
-        {isPipActive ? "Close PiP" : "Open PiP"}
+    </div>
+    <div class="view-controls">
+      <span class="separator vertical"></span>
+      <Button size="small" onclick={toggleSchematicView}>
+        {isSchematicView ? "Line view" : "Full metro view"}
       </Button>
-      <Button onclick={toggleSchematicView}>
-        {isSchematicView
-          ? "Line view"
-          : networkRoutes.length > 0
-            ? "Whole network"
-            : "Schematic"}
+      <Button size="small" type="tertiary" onclick={togglePictureInPicture}>
+        {isPipActive ? "Close PiP" : "Picture-in-picture"}
       </Button>
     </div>
-    {#if trackedUsername}
-      <p style="margin-top: 0.5rem; color: green; font-size: 0.9rem;">
-        Tracking: <strong>{trackedUsername}</strong>
-      </p>
-    {/if}
-    {#if trackingMessage}
-      <p style="margin-top: 0.5rem; color: #b42318; font-size: 0.9rem;">
-        {trackingMessage}
-      </p>
-    {/if}
+    <div class="status-controls">
+      {#if trackedUsername}
+        <span class="tracking-state" title={`Tracking ${trackedUsername}`}>
+          <span>Tracking:</span>
+          <strong>{trackedUsername}</strong>
+        </span>
+      {/if}
+      <span class="connection-status" role="status">
+        <span
+          class="connection-dot"
+          class:is-connected={status === "Connected"}
+        ></span>
+        {status}
+      </span>
+    </div>
   </div>
+  {#if trackingMessage}
+    <p class="tracking-message" role="status">
+      {trackingMessage}
+    </p>
+  {/if}
 
   <div id="metro-route-wrapper">
     <div bind:this={metroContainer} id="metro-route-container">
-      {#if routeData.stations.length === 0 && networkRoutes.length === 0}
+      {#if
+        !isSchematicView &&
+        (!trackedUsername || routeData.stations.length === 0)
+      }
         <div class="route-instruction" role="status">
-          Enter a metro line and travel to display the route.
+          Track a player and have them board a metro line to display the live route.
         </div>
       {/if}
       <MetroRoute
@@ -520,6 +539,78 @@
 </main>
 
 <style>
+  .page {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .track-controls,
+  .view-controls,
+  .status-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .status-controls {
+    margin-left: auto;
+  }
+
+  .username-input {
+    width: 150px;
+    margin-right: 4px;
+  }
+
+  .username-input :global(.text-box),
+  .username-input :global(.text-box input) {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .username-input :global(.text-box input) {
+    height: 28px;
+    padding: 4px 8px;
+    font-size: 0.9rem;
+  }
+
+  .connection-status,
+  .tracking-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 0 7px;
+    border: 2px solid var(--color-theme-D6, #777777);
+    background: var(--color-theme-D1, #e2e2e2);
+    font-size: 0.8rem;
+  }
+
+  .connection-dot {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 8px;
+    border-radius: 50%;
+    background: #b42318;
+  }
+
+  .connection-dot.is-connected {
+    background: #16803c;
+  }
+
+  .tracking-message {
+    margin: 0;
+    font-size: 0.8rem;
+    color: #b42318;
+  }
+
   #metro-route-wrapper,
   #metro-route-container {
     position: relative;
@@ -527,16 +618,19 @@
 
   .route-instruction {
     position: absolute;
-    inset: 0;
+    inset: 0 0 auto;
     z-index: 10;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 1.5rem;
-    text-align: center;
+    padding: 4px 8px;
     box-sizing: border-box;
+    text-align: center;
     color: var(--color-theme-font, #222222);
-    background: var(--color-theme-D1, #e2e2e2);
-    font-size: 1.1rem;
+    background: color-mix(
+      in srgb,
+      var(--color-theme-D1, #e2e2e2) 88%,
+      transparent
+    );
+    font-size: 0.9rem;
+    line-height: 1.2;
+    pointer-events: none;
   }
 </style>
