@@ -359,7 +359,7 @@
       if (isTracked === false) {
         trackedUsername = "";
         resetRouteState();
-        trackingMessage = "";
+        trackingMessage = `Player "${username}" is not being tracked. Please use /map show in-game, enter a metro line and move to display the route.`;
         return;
       }
 
