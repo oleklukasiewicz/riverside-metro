@@ -63,7 +63,7 @@
   const labelGap = 8;
   const lineBadgeSize = 36;
   const lineBadgeFontSize = 42;
-  const lineBadgeGap = 17;
+  const lineBadgeGap = 6;
   let containerWidth = $state(0);
   let containerHeight = $state(0);
 
@@ -382,8 +382,8 @@
     );
     const leftPadding = Math.max(badgeSidePadding, leftLabelPadding);
     const rightPadding = Math.max(badgeSidePadding, rightLabelPadding);
-    const topPadding = 70;
-    const bottomPadding = lineBadgeSize + lineBadgeGap + 16;
+    const topPadding = 30;
+    const bottomPadding = lineBadgeSize + lineBadgeGap + 2;
     const availableGridWidth =
       containerWidth - leftPadding - rightPadding;
     const availableGridHeight =
@@ -436,6 +436,12 @@
     const fixedLabelBounds = stations
       .filter(({ isLabelPositionFixed }) => isLabelPositionFixed)
       .map((station) => getLabelGeometry(station, station.labelPosition).labelBounds);
+    const stationMarkerBounds = stations.map((station) => ({
+      left: station.x - 11,
+      top: station.y - 11,
+      right: station.x + 11,
+      bottom: station.y + 11,
+    }));
     const routesWithPoints = locatedRoutes.map((locatedRoute) => ({
       ...locatedRoute,
       points: locatedRoute.stations.map(({ column, row }) =>
@@ -485,6 +491,12 @@
     const positionedRoutes = routesWithPoints.map(
       ({ route, color, textColor, stations, points }) => {
         const lastIndex = points.length - 1;
+        const badgeWidth = Math.max(
+          lineBadgeSize,
+          route.name.length * lineBadgeFontSize * 0.56,
+        );
+        const badgeSideOffset =
+          11 + lineBadgeGap + badgeWidth / 2;
         const endpoints =
           lastIndex > 0
             ? [
@@ -512,15 +524,15 @@
             return sides.map((side) => ({
               x:
                 side === "l"
-                  ? point.x - lineBadgeSize - lineBadgeGap
+                  ? point.x - badgeSideOffset - lineBadgeSize / 2
                   : side === "r"
-                    ? point.x + lineBadgeGap
+                    ? point.x + badgeSideOffset - lineBadgeSize / 2
                     : point.x - lineBadgeSize / 2,
               y:
                 side === "t"
-                  ? point.y - lineBadgeSize - lineBadgeGap
+                  ? point.y - lineBadgeSize - lineBadgeGap - 11
                   : side === "b"
-                    ? point.y + lineBadgeGap
+                    ? point.y + lineBadgeGap + 11
                     : point.y - lineBadgeSize / 2,
             }));
           },
@@ -534,9 +546,10 @@
               right: bounds.right + 3,
               bottom: bounds.bottom + 3,
             };
-            const labelOverlapCount = fixedLabelBounds.filter((labelBounds) =>
-              overlaps(bounds, labelBounds),
-            ).length;
+            const labelOverlapCount = [
+              ...fixedLabelBounds,
+              ...stationMarkerBounds,
+            ].filter((labelBounds) => overlaps(bounds, labelBounds)).length;
             const badgeOverlapCount = positionedBadgeBounds.filter(
               (badgeBounds) => overlaps(bounds, badgeBounds),
             ).length;
