@@ -36,7 +36,13 @@
   font-size: 32px;
   overflow: hidden;
   display: grid;
-  grid-template-rows: auto 46px 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  height: 100%;
+
+  &.has-active-route {
+    grid-template-rows: auto 46px minmax(0, 1fr);
+  }
 
   .header {
     padding: 8px;
@@ -48,7 +54,7 @@
     .platform-indicator {
       width: 52px;
       height: 52px;
-      background-color: var(--platform-bg, #bd3218);
+      background-color: var(--platform-bg, var(--color-error));
       display: flex;
       align-items: center;
       justify-content: center;

@@ -9,6 +9,9 @@
     icon?: string | null;
     href?: string | null;
     onclick?: (event: MouseEvent) => void;
+    ariaControls?: string;
+    ariaExpanded?: boolean;
+    ariaPressed?: boolean;
   }
   interface ButtonProps extends BaseButtonProps {
     onlyIcon?: boolean;
@@ -34,6 +37,9 @@
     label = null,
     icon = null,
     disabled = false,
+    ariaControls,
+    ariaExpanded,
+    ariaPressed,
     onlyIcon = false,
     noBorder = false,
     style = null,
@@ -80,6 +86,9 @@
     onmouseleave?.(event);
   }}
   class="button"
+  aria-controls={ariaControls}
+  aria-expanded={ariaExpanded}
+  aria-pressed={ariaPressed}
   title={label}
   {style}
   {href}

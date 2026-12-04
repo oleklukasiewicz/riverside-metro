@@ -64,6 +64,7 @@
   const lineBadgeSize = 36;
   const lineBadgeFontSize = 42;
   const lineBadgeGap = 6;
+  const bottomMargin = 50;
   let containerWidth = $state(0);
   let containerHeight = $state(0);
 
@@ -212,8 +213,12 @@
   let layout = $derived.by(() => {
     const locatedRoutes = routes.map((route) => ({
       route,
-      color: getTagValue(route.tags ?? [], "backgroundColor") ?? "#666666",
-      textColor: getTagValue(route.tags ?? [], "textColor") ?? "#ffffff",
+      color:
+        getTagValue(route.tags ?? [], "backgroundColor") ??
+        "var(--color-theme-D4)",
+      textColor:
+        getTagValue(route.tags ?? [], "textColor") ??
+        "var(--color-accent-font)",
       stations: route.checkpoints.flatMap((station, index) => {
         const location = getLocation(station);
         return location
@@ -387,7 +392,10 @@
     const availableGridWidth =
       containerWidth - leftPadding - rightPadding;
     const availableGridHeight =
-      containerHeight - topPadding - bottomPadding;
+      containerHeight -
+      topPadding -
+      bottomPadding -
+      bottomMargin * 2;
     const widthPerCell =
       columnSpan > 0
         ? Math.max(0, availableGridWidth) / columnSpan
@@ -805,6 +813,7 @@
   class="metro-schematic"
   bind:clientWidth={containerWidth}
   bind:clientHeight={containerHeight}
+  style={`--schematic-bottom-margin: ${bottomMargin}px`}
 >
   {#if layout.stations.length > 0}
     <svg
@@ -878,7 +887,7 @@
           height="14"
           fill="var(--schematic-background)"
           stroke={station.isCurrent
-            ? "#fff"
+            ? "var(--color-accent-font)"
             : station.isPassed
               ? "var(--color-hover-L1)"
               : station.colors[0]}
@@ -914,7 +923,7 @@
             width="14"
             height="14"
             fill="var(--schematic-background)"
-            stroke="#fff"
+            stroke="var(--color-accent-font)"
             stroke-width="2"
           />
           <rect
@@ -922,12 +931,12 @@
             y="-4"
             width="8"
             height="8"
-            fill="#fff"
+            fill="var(--color-accent-font)"
           />
           <g transform={`rotate(${layout.playerMarker.angle})`}>
             <path
               d="M20 0 11 -7 11 7Z"
-              fill="#fff"
+              fill="var(--color-accent-font)"
             />
           </g>
         </g>

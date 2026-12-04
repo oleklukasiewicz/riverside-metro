@@ -110,7 +110,8 @@
         <div
           class="transfer-badge"
           style="background-color: {transfer.backgroundColor ||
-            '#666'}; color: {transfer.textColor || '#fff'};"
+            'var(--color-theme-D4)'}; color: {transfer.textColor ||
+            'var(--color-accent-font)'};"
         >
           <span>{transfer.name}</span>
         </div>

@@ -10,8 +10,8 @@
     PlayerPosition,
     Route,
   } from "../models/PlayerRoute";
-  import TextBox from "$lib/components/TextBox/TextBox.svelte";
   import Button from "$lib/components/Button/Button.svelte";
+  import TextBox from "$lib/components/TextBox/TextBox.svelte";
   import type { MetroRouteData } from "$lib/components/MetroRoute/types";
 
   type HelloResponse =
@@ -24,6 +24,7 @@
   type AudioQueueItem = { filename: string } | { delayMs: number };
 
   let connection: signalR.HubConnection | null = null;
+  let isControlsOpen = $state(false);
   let status = $state("Disconnected");
   let targetUsername = $state("");
   let trackedUsername = $state("");
@@ -31,12 +32,14 @@
   let isSchematicView = $state(true);
   let trackingMessage = $state("");
   let isCheckingTracking = $state(false);
+  let isAnnouncementsMuted = $state(false);
 
   let metroContainer = $state<HTMLElement | null>(null);
   let pipWindow = $state<Window | null>(null);
   let isPipActive = $state(false);
   let audioQueue: AudioQueueItem[] = [];
   let isPlayingAudio = false;
+  let stopCurrentAudio: (() => void) | null = null;
   let announcedStationId: string | null = null;
   let announcedNextStationId: string | null = null;
   const audioBasePath = "/audio/";
@@ -52,8 +55,8 @@
     lastLeftFeatureId: null as string | null,
     playerPosition: null as Position | null,
     speed: 8,
-    lineColor: "#666666",
-    lineTextColor: "#ffffff",
+    lineColor: "var(--color-theme-D4)",
+    lineTextColor: "var(--color-accent-font)",
   });
 
   function getTagName(tag: Tag | string): string {
@@ -84,11 +87,11 @@
   }
 
   function extractLineColor(tags: Tag[]): string {
-    return getTagValue(tags, "backgroundColor") || "#666666";
+    return getTagValue(tags, "backgroundColor") || "var(--color-theme-D4)";
   }
 
   function extractLineTextColor(tags: Tag[]): string {
-    return getTagValue(tags, "textColor") || "#ffffff";
+    return getTagValue(tags, "textColor") || "var(--color-accent-font)";
   }
 
   function getTaggedAudioFiles(
@@ -101,21 +104,38 @@
   }
 
   function playAudioFile(filename: string): Promise<void> {
+    if (isAnnouncementsMuted) return Promise.resolve();
+
     return new Promise((resolve) => {
       const audio = new Audio(
         `${audioBasePath}${filename.replace(/\\/g, "/")}`,
       );
-      audio.onended = audio.onerror = () => resolve();
-      audio.play().catch(() => resolve());
+      let isFinished = false;
+      let stopPlayback: (() => void) | null = null;
+      const finish = () => {
+        if (isFinished) return;
+        isFinished = true;
+        audio.onended = audio.onerror = null;
+        if (stopCurrentAudio === stopPlayback) stopCurrentAudio = null;
+        resolve();
+      };
+
+      stopPlayback = () => {
+        audio.pause();
+        finish();
+      };
+      stopCurrentAudio = stopPlayback;
+      audio.onended = audio.onerror = finish;
+      audio.play().catch(finish);
     });
   }
 
   async function processAudioQueue() {
-    if (isPlayingAudio) return;
+    if (isPlayingAudio || isAnnouncementsMuted) return;
 
     isPlayingAudio = true;
     try {
-      while (audioQueue.length > 0) {
+      while (audioQueue.length > 0 && !isAnnouncementsMuted) {
         const item = audioQueue.shift();
         if (!item) continue;
 
@@ -137,8 +157,18 @@
   }
 
   function enqueueAudio(...items: AudioQueueItem[]) {
+    if (isAnnouncementsMuted) return;
+
     audioQueue.push(...items);
     void processAudioQueue();
+  }
+
+  function toggleAnnouncementsMuted() {
+    isAnnouncementsMuted = !isAnnouncementsMuted;
+    if (!isAnnouncementsMuted) return;
+
+    audioQueue.length = 0;
+    stopCurrentAudio?.();
   }
 
   function playStationAudio(station: Feature | null) {
@@ -329,8 +359,8 @@
     }
   }
 
-  async function startTracking() {
-    const username = targetUsername.trim();
+  async function startTracking(usernameInput: string) {
+    const username = usernameInput.trim();
     if (!username) return;
 
     const activeConnection = await ensureConnection();
@@ -381,6 +411,10 @@
 
   function toggleSchematicView() {
     isSchematicView = !isSchematicView;
+  }
+
+  function toggleControls() {
+    isControlsOpen = !isControlsOpen;
   }
 
   async function togglePictureInPicture() {
@@ -471,48 +505,6 @@
 </script>
 
 <main class="page">
-  <div class="controls">
-    <div class="track-controls">
-      <div class="username-input">
-        <TextBox
-          bind:value={targetUsername}
-          placeholder="Username"
-          oninput={() => (targetUsername = targetUsername.trim())}
-        />
-      </div>
-      <Button
-        size="small"
-        onclick={startTracking}
-        disabled={!targetUsername.trim() || isCheckingTracking}
-      >
-        {isCheckingTracking ? "Checking..." : "Track"}
-      </Button>
-    </div>
-    <div class="view-controls">
-      <span class="separator vertical"></span>
-      <Button size="small" onclick={toggleSchematicView}>
-        {isSchematicView ? "Line view" : "Full metro view"}
-      </Button>
-      <Button size="small" type="tertiary" onclick={togglePictureInPicture}>
-        {isPipActive ? "Close PiP" : "Picture-in-picture"}
-      </Button>
-    </div>
-    <div class="status-controls">
-      {#if trackedUsername}
-        <span class="tracking-state" title={`Tracking ${trackedUsername}`}>
-          <span>Tracking:</span>
-          <strong>{trackedUsername}</strong>
-        </span>
-      {/if}
-      <span class="connection-status" role="status">
-        <span
-          class="connection-dot"
-          class:is-connected={status === "Connected"}
-        ></span>
-        {status}
-      </span>
-    </div>
-  </div>
   {#if trackingMessage}
     <p class="tracking-message" role="status">
       {trackingMessage}
@@ -535,38 +527,207 @@
         bind:isSchematicView
       />
     </div>
+    <div
+      class="floating-controls"
+      class:tracking-active={Boolean(trackedUsername) &&
+        targetUsername === trackedUsername}
+    >
+      {#if isControlsOpen}
+        <div
+          id="metro-settings"
+          class="settings-menu"
+        >
+          <section class="settings-section" aria-labelledby="view-settings">
+            <h2 id="view-settings" class="settings-heading">View</h2>
+            <Button
+              size="small"
+              type="primary"
+              onclick={toggleSchematicView}
+            >
+              {isSchematicView ? "Line view" : "Full metro view"}
+            </Button>
+            <Button
+              size="small"
+              type="secondary"
+              onclick={togglePictureInPicture}
+            >
+              {isPipActive ? "Close PiP" : "Picture-in-picture"}
+            </Button>
+          </section>
+          <section class="settings-section" aria-labelledby="audio-settings">
+            <h2 id="audio-settings" class="settings-heading">Audio</h2>
+            <Button
+              size="small"
+              type="secondary"
+              ariaPressed={isAnnouncementsMuted}
+              onclick={toggleAnnouncementsMuted}
+            >
+              {isAnnouncementsMuted
+                ? "Unmute announcements"
+                : "Mute announcements"}
+            </Button>
+          </section>
+          <section class="settings-section" aria-labelledby="status-settings">
+            <h2 id="status-settings" class="settings-heading">Status</h2>
+            <div class="status-controls">
+              {#if trackedUsername}
+                <div
+                  class="status-row"
+                  role="status"
+                  title={`Tracking ${trackedUsername}`}
+                >
+                  <span class="connection-dot is-connected"></span>
+                  <span class="status-label">Tracking</span>
+                  <strong class="status-value">{trackedUsername}</strong>
+                </div>
+              {/if}
+              <div class="status-row" role="status">
+                <span
+                  class="connection-dot"
+                  class:is-connected={status === "Connected"}
+                ></span>
+                <span class="status-label">Connection</span>
+                <strong class="status-value">{status}</strong>
+              </div>
+            </div>
+          </section>
+        </div>
+      {/if}
+      <div class="primary-controls">
+        <div class="username-input">
+          <TextBox
+            bind:value={targetUsername}
+            placeholder="Username"
+            oninput={() => (targetUsername = targetUsername.trim())}
+          />
+        </div>
+        <Button
+          size="small"
+          onclick={() => startTracking(targetUsername)}
+          disabled={!targetUsername.trim() || isCheckingTracking}
+        >
+          {isCheckingTracking ? "Checking..." : "Track"}
+        </Button>
+        <Button
+          size="small"
+          type="secondary"
+          ariaExpanded={isControlsOpen}
+          ariaControls="metro-settings"
+          onclick={toggleControls}
+        >
+          Settings
+        </Button>
+      </div>
+    </div>
   </div>
 </main>
 
 <style>
+  :global(html),
+  :global(body) {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+
   .page {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    width: 100%;
+    height: 100vh;
+    overflow: hidden;
   }
 
-  .controls {
+  .tracking-message {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 20;
+    margin: 0;
+    padding: 4px 8px;
+    font-size: 0.8rem;
+    color: var(--color-error);
+    background: var(--color-theme-D1);
+  }
+
+  #metro-route-wrapper {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+  }
+
+  #metro-route-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+
+  .floating-controls {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 20;
+  }
+
+  .primary-controls,
+  .settings-menu {
+    border: 2px solid var(--color-theme-D6);
+    background: var(--color-theme-D1);
+  }
+
+  .primary-controls {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
     gap: 8px;
+    padding: 8px;
   }
 
-  .track-controls,
-  .view-controls,
-  .status-controls {
+  .floating-controls.tracking-active .primary-controls,
+  .floating-controls.tracking-active .settings-menu {
+    background: color-mix(
+      in srgb,
+      var(--color-accent) 33%,
+      var(--color-theme-D1)
+    );
+  }
+
+  .settings-menu {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    min-width: 190px;
+    padding: 8px;
   }
 
-  .status-controls {
-    margin-left: auto;
+  .settings-menu :global(.button) {
+    justify-content: center;
+  }
+
+  .settings-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .settings-section + .settings-section {
+    padding-top: 10px;
+    border-top: 1px solid var(--color-theme-D6);
+  }
+
+  .settings-heading {
+    margin: 0;
+    color: var(--color-theme-font);
+    font-size: 0.75rem;
+    text-transform: uppercase;
   }
 
   .username-input {
-    width: 150px;
-    margin-right: 4px;
+    width: 170px;
   }
 
   .username-input :global(.text-box),
@@ -581,16 +742,29 @@
     font-size: 0.9rem;
   }
 
-  .connection-status,
-  .tracking-state {
-    display: inline-flex;
+  .status-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .status-row {
+    display: grid;
+    grid-template-columns: 8px auto minmax(0, 1fr);
     align-items: center;
-    gap: 5px;
-    min-height: 28px;
-    padding: 0 7px;
-    border: 2px solid var(--color-theme-D6, #777777);
-    background: var(--color-theme-D1, #e2e2e2);
-    font-size: 0.8rem;
+    gap: 8px;
+    min-height: 24px;
+  }
+
+  .status-label {
+    opacity: 0.75;
+  }
+
+  .status-value {
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .connection-dot {
@@ -598,22 +772,40 @@
     height: 8px;
     flex: 0 0 8px;
     border-radius: 50%;
-    background: #b42318;
+    background: var(--color-error);
   }
 
   .connection-dot.is-connected {
-    background: #16803c;
+    background: var(--color-accent);
   }
 
-  .tracking-message {
-    margin: 0;
-    font-size: 0.8rem;
-    color: #b42318;
+  .settings-toggle:hover,
+  .settings-toggle:focus-visible {
+    background: var(--color-hover);
   }
 
-  #metro-route-wrapper,
-  #metro-route-container {
-    position: relative;
+  @media (max-width: 520px) {
+    .floating-controls {
+      right: 8px;
+      bottom: 8px;
+      left: 8px;
+    }
+
+    .primary-controls {
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .username-input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .settings-menu {
+      right: 0;
+      left: 0;
+      min-width: 0;
+    }
   }
 
   .route-instruction {
@@ -623,10 +815,10 @@
     padding: 4px 8px;
     box-sizing: border-box;
     text-align: center;
-    color: var(--color-theme-font, #222222);
+    color: var(--color-theme-font);
     background: color-mix(
       in srgb,
-      var(--color-theme-D1, #e2e2e2) 88%,
+      var(--color-theme-D1) 88%,
       transparent
     );
     font-size: 0.9rem;

@@ -254,10 +254,13 @@
   } satisfies RouteMapData);
 </script>
 
-<div class="metro-route">
-  <RouteHeader
-    data={headerData}
-  />
+<div
+  class="metro-route"
+  class:has-active-route={Boolean(data.routeName && data.stations.length > 0)}
+>
+  {#if data.routeName && data.stations.length > 0}
+    <RouteHeader data={headerData} />
+  {/if}
   {#if isSchematicView}
     <MetroSchematic
       routes={schematicRoutes}
@@ -271,5 +274,7 @@
   {:else}
     <RouteMap data={mapData} />
   {/if}
-  <div class="footer"></div>
+  {#if data.routeName && data.stations.length > 0}
+    <div class="footer"></div>
+  {/if}
 </div>
