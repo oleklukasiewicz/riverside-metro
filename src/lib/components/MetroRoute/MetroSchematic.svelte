@@ -63,8 +63,10 @@
   const labelGap = 8;
   const lineBadgeSize = 36;
   const lineBadgeFontSize = 42;
+  const lineBadgeCharacterWidth = 0.36;
+  const stationLabelCharacterWidth = 0.32;
   const lineBadgeGap = 6;
-  const bottomMargin = 50;
+  const controlsClearance = 80;
   let containerWidth = $state(0);
   let containerHeight = $state(0);
 
@@ -112,6 +114,12 @@
     "center-bottom": "bottom-center",
     "center-center": "center",
   };
+  const labelPositionBySide: Record<LabelSide, LabelPosition> = {
+    l: "center-left",
+    r: "center-right",
+    t: "top-center",
+    b: "bottom-center",
+  };
 
   function parseLabelPosition(value: string): LabelPosition | undefined {
     return (
@@ -139,12 +147,7 @@
       !occupiedSides.has(legacyValue)
     ) {
       return {
-        position: ({
-          l: "center-left",
-          r: "center-right",
-          t: "top-center",
-          b: "bottom-center",
-        } satisfies Record<LabelSide, LabelPosition>)[legacyValue],
+        position: labelPositionBySide[legacyValue],
         fixed: false,
       };
     }
@@ -153,14 +156,7 @@
       (candidate) => !occupiedSides.has(candidate),
     );
     return {
-      position:
-        side === "l"
-          ? "center-left"
-          : side === "t"
-            ? "top-center"
-            : side === "b"
-              ? "bottom-center"
-              : "center-right",
+      position: labelPositionBySide[side ?? "r"],
       fixed: false,
     };
   }
@@ -174,7 +170,8 @@
         ? ["center", "center"]
         : position.split("-");
     const height = station.isTerminal ? 42 : 32;
-    const width = station.station.name.length * height * 0.56;
+    const width =
+      station.station.name.length * height * stationLabelCharacterWidth;
     const anchor: LabelAnchor =
       horizontal === "left"
         ? "end"
@@ -239,6 +236,8 @@
       return {
         width: 0,
         height: 0,
+        viewBoxX: 0,
+        viewBoxY: 0,
         routes: [],
         stations: [],
         activeRoutePassedSegments: [],
@@ -246,24 +245,28 @@
       };
     }
 
-    const columns = [...new Set(locatedStations.map(({ column }) => column))]
-      .sort((a, b) => a - b);
-    const rows = [...new Set(locatedStations.map(({ row }) => row))]
-      .sort((a, b) => a - b);
-    const columnIndexByValue = new Map<number, number>();
-    const rowIndexByValue = new Map<number, number>();
-    columns.forEach((column, index) => columnIndexByValue.set(column, index));
-    rows.forEach((row, index) => rowIndexByValue.set(row, index));
-    const gridColumn = (column: number) => {
-      const index = columnIndexByValue.get(column);
-      if (index === undefined) throw new Error(`Missing grid column: ${column}`);
-      return index;
+    const createGridAxis = (axis: "column" | "row") => {
+      const values = [
+        ...new Set(locatedStations.map((station) => station[axis])),
+      ].sort((a, b) => a - b);
+      const indexByValue = new Map<number, number>();
+      values.forEach((value, index) => indexByValue.set(value, index));
+
+      return {
+        span: values.length - 1,
+        indexOf(value: number) {
+          const index = indexByValue.get(value);
+          if (index === undefined) {
+            throw new Error(`Missing grid ${axis}: ${value}`);
+          }
+          return index;
+        },
+      };
     };
-    const gridRow = (row: number) => {
-      const index = rowIndexByValue.get(row);
-      if (index === undefined) throw new Error(`Missing grid row: ${row}`);
-      return index;
-    };
+    const columns = createGridAxis("column");
+    const rows = createGridAxis("row");
+    const gridColumn = columns.indexOf;
+    const gridRow = rows.indexOf;
 
     const occupiedByLocation = new Map<string, Set<LabelSide>>();
     const addOccupiedSide = (location: GridLocation, side: LabelSide) => {
@@ -352,12 +355,13 @@
     }
 
     const stations = [...stationByLocation.values()];
-    const columnSpan = columns.length - 1;
-    const rowSpan = rows.length - 1;
+    const columnSpan = columns.span;
+    const rowSpan = rows.span;
     const maxLineBadgeWidth = Math.max(
       lineBadgeSize,
       ...locatedRoutes.map(
-        ({ route }) => route.name.length * lineBadgeFontSize * 0.56,
+        ({ route }) =>
+          route.name.length * lineBadgeFontSize * lineBadgeCharacterWidth,
       ),
     );
     const badgeSidePadding =
@@ -369,45 +373,62 @@
         station.labelPosition,
       ).labelBounds,
     }));
-    const leftLabelPadding = Math.max(
-      0,
-      ...labelBoundsAtOrigin.map(
-        ({ station, bounds }) =>
-          -(bounds.left + gridColumn(station.column) * minCellSize),
-      ),
-    );
-    const rightLabelPadding = Math.max(
-      0,
-      ...labelBoundsAtOrigin.map(
-        ({ station, bounds }) =>
-          bounds.right +
-          gridColumn(station.column) * minCellSize -
-          columnSpan * minCellSize,
-      ),
-    );
-    const leftPadding = Math.max(badgeSidePadding, leftLabelPadding);
-    const rightPadding = Math.max(badgeSidePadding, rightLabelPadding);
+    const getHorizontalPadding = (cellSize: number) => {
+      const left = Math.max(
+        0,
+        ...labelBoundsAtOrigin.map(
+          ({ station, bounds }) =>
+            -(bounds.left + gridColumn(station.column) * cellSize),
+        ),
+      );
+      const right = Math.max(
+        0,
+        ...labelBoundsAtOrigin.map(
+          ({ station, bounds }) =>
+            bounds.right +
+            gridColumn(station.column) * cellSize -
+            columnSpan * cellSize,
+        ),
+      );
+      return {
+        left: Math.max(badgeSidePadding, left),
+        right: Math.max(badgeSidePadding, right),
+      };
+    };
     const topPadding = 30;
     const bottomPadding = lineBadgeSize + lineBadgeGap + 2;
-    const availableGridWidth =
-      containerWidth - leftPadding - rightPadding;
     const availableGridHeight =
       containerHeight -
       topPadding -
       bottomPadding -
-      bottomMargin * 2;
-    const widthPerCell =
-      columnSpan > 0
-        ? Math.max(0, availableGridWidth) / columnSpan
-        : Number.POSITIVE_INFINITY;
-    const heightPerCell =
+      controlsClearance;
+    const maxCellSize = Math.min(
+      columnSpan > 0 ? containerWidth / columnSpan : Number.POSITIVE_INFINITY,
       rowSpan > 0
-        ? Math.max(0, availableGridHeight) / rowSpan
-        : Number.POSITIVE_INFINITY;
-    const availableCellSize = Math.min(widthPerCell, heightPerCell);
-    const cellSize = Number.isFinite(availableCellSize)
-      ? Math.max(minCellSize, Math.floor(availableCellSize))
+        ? availableGridHeight / rowSpan
+        : Number.POSITIVE_INFINITY,
+    );
+    let lowerBound = 0;
+    let upperBound = Number.isFinite(maxCellSize)
+      ? Math.max(minCellSize, maxCellSize)
       : minCellSize;
+
+    for (let iteration = 0; iteration < 24; iteration++) {
+      const candidate = (lowerBound + upperBound) / 2;
+      const { left, right } = getHorizontalPadding(candidate);
+      const fitsWidth =
+        left + right + columnSpan * candidate <= containerWidth;
+      const fitsHeight = rowSpan * candidate <= availableGridHeight;
+      if (fitsWidth && fitsHeight) {
+        lowerBound = candidate;
+      } else {
+        upperBound = candidate;
+      }
+    }
+
+    const cellSize = Math.max(minCellSize, Math.floor(lowerBound));
+    const { left: leftPadding, right: rightPadding } =
+      getHorizontalPadding(cellSize);
     const cellWidth = cellSize;
     const cellHeight = cellSize;
 
@@ -429,7 +450,7 @@
     const getBadgeBounds = (badge: { x: number; y: number }, name: string) => {
       const width = Math.max(
         lineBadgeSize,
-        name.length * lineBadgeFontSize * 0.56,
+        name.length * lineBadgeFontSize * lineBadgeCharacterWidth,
       );
       const height = lineBadgeSize;
       const centerX = badge.x + lineBadgeSize / 2;
@@ -501,7 +522,7 @@
         const lastIndex = points.length - 1;
         const badgeWidth = Math.max(
           lineBadgeSize,
-          route.name.length * lineBadgeFontSize * 0.56,
+          route.name.length * lineBadgeFontSize * lineBadgeCharacterWidth,
         );
         const badgeSideOffset =
           11 + lineBadgeGap + badgeWidth / 2;
@@ -607,20 +628,10 @@
       },
     );
 
-    const occupiedLabelBounds: LabelBounds[] = positionedRoutes.flatMap(
-      (route) =>
-        route.badge
-          ? [getBadgeBounds(route.badge, route.name)]
-          : [],
-    );
-    occupiedLabelBounds.push(
-      ...stations.map((station) => ({
-        left: station.x - 11,
-        top: station.y - 11,
-        right: station.x + 11,
-        bottom: station.y + 11,
-      })),
-    );
+    const occupiedLabelBounds = [
+      ...positionedBadgeBounds,
+      ...stationMarkerBounds,
+    ];
 
     for (const station of stations.filter(
       ({ isLabelPositionFixed }) => isLabelPositionFixed,
@@ -794,13 +805,25 @@
       }
     }
 
+    const viewBoxBounds = [...occupiedLabelBounds];
+    if (playerMarker) {
+      viewBoxBounds.push({
+        left: playerMarker.x - 24,
+        top: playerMarker.y - 15,
+        right: playerMarker.x + 24,
+        bottom: playerMarker.y + 15,
+      });
+    }
+    const viewBoxX = Math.min(...viewBoxBounds.map(({ left }) => left));
+    const viewBoxY = Math.min(...viewBoxBounds.map(({ top }) => top));
+    const viewBoxRight = Math.max(...viewBoxBounds.map(({ right }) => right));
+    const viewBoxBottom = Math.max(...viewBoxBounds.map(({ bottom }) => bottom));
+
     return {
-      width:
-        leftPadding +
-        columnSpan * cellWidth +
-        rightPadding,
-      height:
-        topPadding + rowSpan * cellHeight + bottomPadding,
+      width: viewBoxRight - viewBoxX,
+      height: viewBoxBottom - viewBoxY,
+      viewBoxX,
+      viewBoxY,
       routes: positionedRoutes,
       stations,
       activeRoutePassedSegments,
@@ -813,14 +836,14 @@
   class="metro-schematic"
   bind:clientWidth={containerWidth}
   bind:clientHeight={containerHeight}
-  style={`--schematic-bottom-margin: ${bottomMargin}px`}
+  style={`--schematic-controls-clearance: ${controlsClearance}px`}
 >
   {#if layout.stations.length > 0}
     <svg
       class="schematic"
       width={layout.width}
       height={layout.height}
-      viewBox="0 0 {layout.width} {layout.height}"
+      viewBox="{layout.viewBoxX} {layout.viewBoxY} {layout.width} {layout.height}"
       role="img"
       aria-label="Metro route schematic"
       shape-rendering="crispEdges"

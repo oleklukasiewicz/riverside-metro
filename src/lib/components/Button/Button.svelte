@@ -69,7 +69,7 @@
   };
   const onHover = function () {
     if (componentLabel == null || fab !== "dynamic") return;
-    componentLabel.style.marginRight = null;
+    componentLabel.style.marginRight = "";
   };
   onMount(() => setTimeout(onHoverOut, 1000));
 </script>
