@@ -59,13 +59,13 @@
     passedStationIds?: string[];
   } = $props();
 
-  const minCellSize = 48;
   const labelGap = 8;
   const lineBadgeSize = 36;
   const lineBadgeFontSize = 42;
   const lineBadgeCharacterWidth = 0.36;
   const stationLabelCharacterWidth = 0.32;
   const lineBadgeGap = 6;
+  const verticalContentPadding = lineBadgeSize + lineBadgeGap + 11 + 4;
   const controlsClearance = 80;
   let containerWidth = $state(0);
   let containerHeight = $state(0);
@@ -365,7 +365,7 @@
       ),
     );
     const badgeSidePadding =
-      lineBadgeSize / 2 + lineBadgeGap + maxLineBadgeWidth / 2 + 4;
+      11 + lineBadgeGap + maxLineBadgeWidth + 4;
     const labelBoundsAtOrigin = stations.map((station) => ({
       station,
       bounds: getLabelGeometry(
@@ -395,13 +395,14 @@
         right: Math.max(badgeSidePadding, right),
       };
     };
-    const topPadding = 30;
-    const bottomPadding = lineBadgeSize + lineBadgeGap + 2;
+    const topPadding = verticalContentPadding;
+    const bottomPadding = verticalContentPadding;
     const availableGridHeight =
       containerHeight -
       topPadding -
       bottomPadding -
-      controlsClearance;
+      controlsClearance -
+      2;
     const maxCellSize = Math.min(
       columnSpan > 0 ? containerWidth / columnSpan : Number.POSITIVE_INFINITY,
       rowSpan > 0
@@ -410,14 +411,14 @@
     );
     let lowerBound = 0;
     let upperBound = Number.isFinite(maxCellSize)
-      ? Math.max(minCellSize, maxCellSize)
-      : minCellSize;
+      ? Math.max(1, maxCellSize)
+      : 1;
 
     for (let iteration = 0; iteration < 24; iteration++) {
       const candidate = (lowerBound + upperBound) / 2;
       const { left, right } = getHorizontalPadding(candidate);
       const fitsWidth =
-        left + right + columnSpan * candidate <= containerWidth;
+        left + right + columnSpan * candidate <= containerWidth - 2;
       const fitsHeight = rowSpan * candidate <= availableGridHeight;
       if (fitsWidth && fitsHeight) {
         lowerBound = candidate;
@@ -426,7 +427,7 @@
       }
     }
 
-    const cellSize = Math.max(minCellSize, Math.floor(lowerBound));
+    const cellSize = Math.max(1, Math.floor(lowerBound));
     const { left: leftPadding, right: rightPadding } =
       getHorizontalPadding(cellSize);
     const cellWidth = cellSize;
@@ -551,12 +552,13 @@
             ];
 
             return sides.map((side) => ({
-              x:
+              x: Math.round(
                 side === "l"
                   ? point.x - badgeSideOffset - lineBadgeSize / 2
                   : side === "r"
                     ? point.x + badgeSideOffset - lineBadgeSize / 2
                     : point.x - lineBadgeSize / 2,
+              ),
               y:
                 side === "t"
                   ? point.y - lineBadgeSize - lineBadgeGap - 11
@@ -805,6 +807,11 @@
       }
     }
 
+    if (playerMarker) {
+      playerMarker.x = Math.round(playerMarker.x);
+      playerMarker.y = Math.round(playerMarker.y);
+    }
+
     const viewBoxBounds = [...occupiedLabelBounds];
     if (playerMarker) {
       viewBoxBounds.push({
@@ -814,10 +821,18 @@
         bottom: playerMarker.y + 15,
       });
     }
-    const viewBoxX = Math.min(...viewBoxBounds.map(({ left }) => left));
-    const viewBoxY = Math.min(...viewBoxBounds.map(({ top }) => top));
-    const viewBoxRight = Math.max(...viewBoxBounds.map(({ right }) => right));
-    const viewBoxBottom = Math.max(...viewBoxBounds.map(({ bottom }) => bottom));
+    const viewBoxX = Math.floor(
+      Math.min(...viewBoxBounds.map(({ left }) => left)),
+    );
+    const viewBoxY = Math.floor(
+      Math.min(...viewBoxBounds.map(({ top }) => top)),
+    );
+    const viewBoxRight = Math.ceil(
+      Math.max(...viewBoxBounds.map(({ right }) => right)),
+    );
+    const viewBoxBottom = Math.ceil(
+      Math.max(...viewBoxBounds.map(({ bottom }) => bottom)),
+    );
 
     return {
       width: viewBoxRight - viewBoxX,
@@ -918,9 +933,12 @@
         />
         {#each station.colors as color, index (`${station.column},${station.row},${color}`)}
           <rect
-            x={station.x - 4 + (index * 8) / station.colors.length}
+            x={station.x - 4 + Math.floor((index * 8) / station.colors.length)}
             y={station.y - 4}
-            width={8 / station.colors.length}
+            width={
+              Math.floor(((index + 1) * 8) / station.colors.length) -
+              Math.floor((index * 8) / station.colors.length)
+            }
             height="8"
             fill={station.isPassed ? "var(--color-hover-L1)" : color}
           />
