@@ -39,6 +39,7 @@
     isTerminal: boolean;
     isCurrent: boolean;
     isPassed: boolean;
+    activeLineColor: string;
     labelBounds: LabelBounds;
     labelX: number;
     labelY: number;
@@ -370,6 +371,7 @@
           existing.isPassed ||= isPassedStation && !isCurrentStation;
           if (isCurrentStation) {
             existing.station = station;
+            existing.activeLineColor = route.color;
           }
           existing.isPassed &&= !existing.isCurrent;
           if (!existing.isLabelPositionFixed && label.fixed) {
@@ -392,6 +394,7 @@
           isTerminal,
           isCurrent: isCurrentStation,
           isPassed: isPassedStation && !isCurrentStation,
+          activeLineColor: route.color,
           labelBounds: { left: 0, top: 0, right: 0, bottom: 0 },
           labelX: 0,
           labelY: 0,
@@ -1072,6 +1075,7 @@
           class:is-terminal={station.isTerminal}
           class:is-current={station.isCurrent}
           class:is-passed={station.isPassed}
+          style={`--line-color: ${station.activeLineColor}`}
           x={station.labelX}
           y={station.labelY}
           text-anchor={station.labelAnchor}

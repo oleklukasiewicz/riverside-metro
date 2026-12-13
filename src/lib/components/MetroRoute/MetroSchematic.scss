@@ -50,7 +50,7 @@
       white-space: pre;
 
       &.is-current {
-        fill: currentColor;
+        fill: var(--line-color);
       }
 
       &.is-passed {
