@@ -235,9 +235,6 @@
       headingToId={data.headingToId}
       isForward={isForward}
       passedStationIds={passedStationIds}
-      stationDetails={data.stations}
-      districtPrefix={config.districtPrefix}
-      transferPrefix={config.transferPrefix}
     />
   {:else}
     <RouteMap data={mapData} />

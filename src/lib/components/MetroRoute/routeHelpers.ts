@@ -2,6 +2,7 @@ import type {
   Feature,
   Position,
   Route,
+  RouteHeader,
   Tag,
 } from "../../../models/PlayerRoute";
 import type { DistrictGroup, TransferBadge } from "./types";
@@ -27,7 +28,15 @@ export const getTagValues = (tag: Tag | string): string[] => {
         .map((item) => item.trim())
         .filter(Boolean);
 };
+export const hasTag = (tags: Tag[] | undefined, name: string): boolean =>
+  !!tags?.some((tag) => getTagName(tag) === name);  
 
+export  const toBadge = (route: RouteHeader): TransferBadge => ({
+    name: route.name,
+    label: getTagValue(route.tags ?? [], "fullName") ?? route.name,
+    backgroundColor: getTagValue(route.tags ?? [], "backgroundColor"),
+    textColor: getTagValue(route.tags ?? [], "textColor"),
+  }); 
 export const getTagValue = (
   tags: Tag[],
   name: string,

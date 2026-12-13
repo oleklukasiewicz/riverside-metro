@@ -16,7 +16,7 @@ export interface Tag {
   textColor?: string;
 }
 
-export interface Transfer {
+export interface RouteHeader {
   id: string;
   name: string;
   isRailway: boolean;
@@ -27,10 +27,12 @@ export interface Feature {
   id: string;
   name: string;
   tags: Tag[];
-  transfers?: Transfer[] | null;
+  transfers?: RouteHeader[] | null;
 
   startPosition?: Position | null;
   endPosition?: Position | null;
+
+  sourceRoute: RouteHeader;
 
   minX?: number;
   maxX?: number;

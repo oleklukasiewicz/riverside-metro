@@ -5,8 +5,9 @@
     getTagName,
     getTagValue,
     getTagValues,
-    getTransfers,
   } from "./routeHelpers";
+  import StationPreview from "./StationPreview.svelte";
+  import StationDetails from "./StationDetails.svelte";
   import TransferLine from "./TransferLine.svelte";
   import "./MetroSchematic.scss";
 
@@ -38,7 +39,6 @@
     isTerminal: boolean;
     isCurrent: boolean;
     isPassed: boolean;
-    activeLineColor: string;
     labelBounds: LabelBounds;
     labelX: number;
     labelY: number;
@@ -52,9 +52,6 @@
     headingToId = null,
     isForward = true,
     passedStationIds = [],
-    stationDetails = [],
-    districtPrefix = "d",
-    transferPrefix = "tr",
   }: {
     routes: Route[];
     playerPosition?: Position | null;
@@ -63,14 +60,11 @@
     headingToId?: string | null;
     isForward?: boolean;
     passedStationIds?: string[];
-    stationDetails?: Feature[];
-    districtPrefix?: string;
-    transferPrefix?: string;
   } = $props();
 
   const labelGap = 8;
-  const lineBadgeSize = 36;
-  const lineBadgeFontSize = 42;
+  const lineBadgeSize = 42;
+  const lineBadgeFontSize = 48;
   const lineBadgeCharacterWidth = 0.36;
   const stationLabelCharacterWidth = 0.32;
   const lineBadgeGap = 6;
@@ -376,7 +370,6 @@
           existing.isPassed ||= isPassedStation && !isCurrentStation;
           if (isCurrentStation) {
             existing.station = station;
-            existing.activeLineColor = route.color;
           }
           existing.isPassed &&= !existing.isCurrent;
           if (!existing.isLabelPositionFixed && label.fixed) {
@@ -399,7 +392,6 @@
           isTerminal,
           isCurrent: isCurrentStation,
           isPassed: isPassedStation && !isCurrentStation,
-          activeLineColor: route.color,
           labelBounds: { left: 0, top: 0, right: 0, bottom: 0 },
           labelX: 0,
           labelY: 0,
@@ -909,77 +901,25 @@
       ({ column, row }) => `${column},${row}` === hoveredStationKey,
     ) ?? null,
   );
-  const getStationSources = (station: PositionedStation | null): Feature[] => {
-    if (!station) return [];
+  function closeStationDetails() {
+    selectedStationKey = null;
+  }
 
-    const sources = [...station.relatedStations];
-    const relatedStationIds = new Set(
-      station.relatedStations.map(({ id }) => id),
-    );
-    for (const detail of stationDetails) {
-      const location = getLocation(detail);
-      if (
-        relatedStationIds.has(detail.id) ||
-        (location?.column === station.column &&
-          location.row === station.row)
-      ) {
-        sources.push(detail);
-      }
-    }
+  function listenForStationDetailsClose(node: HTMLElement) {
+    node.addEventListener("stationdetailsclose", closeStationDetails);
 
-    for (const route of routes) {
-      for (const candidate of route.checkpoints) {
-        if (candidate.name === station.station.name) {
-          sources.push(candidate);
-        }
-      }
-    }
-
-    return sources;
-  };
-  let selectedStationSources = $derived(getStationSources(selectedStation));
-  let hoveredStationSources = $derived(getStationSources(hoveredStation));
-  let selectedStationTransfers = $derived.by(() => {
-    if (!selectedStation) return [];
-
-    return getTransfers(
-      selectedStationSources,
-      transferPrefix,
-      routes,
-    );
-  });
-  let hoveredStationTransfers = $derived(
-    getTransfers(hoveredStationSources, transferPrefix, routes),
-  );
-  let selectedStationDistricts = $derived(
-    selectedStation
-      ? [
-          ...new Set(
-            selectedStationSources.flatMap((station) => {
-              const districtTag = station.tags?.find(
-                (tag) => getTagName(tag) === districtPrefix,
-              );
-              return districtTag ? getTagValues(districtTag) : [];
-            }),
-          ),
-        ]
-      : [],
-  );
-  let selectedStationPosition = $derived(
-    selectedStationSources
-      .map((station) => getPosition(station))
-      .find((position) => position !== null) ?? null,
-  );
-  let hoveredStationPosition = $derived(
-    hoveredStationSources
-      .map((station) => getPosition(station))
-      .find((position) => position !== null) ?? null,
-  );
+    return {
+      destroy() {
+        node.removeEventListener("stationdetailsclose", closeStationDetails);
+      },
+    };
+  }
 </script>
 
 <div
   class="metro-schematic"
   style={`--schematic-controls-clearance: ${controlsClearance}px`}
+  use:listenForStationDetailsClose
 >
   <div
     class="schematic-stage"
@@ -1024,23 +964,22 @@
 
       {#each layout.routes as route, index (`badge-${route.name}-${index}`)}
         {#if route.badge}
-          <rect
+          <foreignObject
             x={route.badge.x}
             y={route.badge.y}
             width={lineBadgeSize}
             height={lineBadgeSize}
-            fill={route.color}
-          />
-          <text
-            class="line-badge"
-            x={route.badge.x + lineBadgeSize / 2 +1}
-            y={route.badge.y + lineBadgeSize / 2 -2}
-            text-anchor="middle"
-            dominant-baseline="central"
-            fill={route.textColor}
           >
-            {route.name}
-          </text>
+            <TransferLine
+              transfer={{
+                name: route.name,
+                backgroundColor: route.color,
+                textColor: route.textColor,
+              }}
+              showLabel={false}
+              isBigVariant={true}
+            />
+          </foreignObject>
         {/if}
       {/each}
 
@@ -1052,19 +991,29 @@
           height="22"
           fill="var(--schematic-background)"
         />
-        <rect
-          x={station.x - 7}
-          y={station.y - 7}
-          width="14"
-          height="14"
-          fill="var(--schematic-background)"
-          stroke={station.isCurrent
-            ? "var(--color-accent-font)"
-            : station.isPassed
+        {#if station.isCurrent}
+          <rect
+            x={station.x - 7}
+            y={station.y - 7}
+            width="14"
+            height="14"
+            fill="var(--schematic-background)"
+            stroke="currentColor"
+            stroke-width="2"
+          />
+        {:else}
+          <rect
+            x={station.x - 7}
+            y={station.y - 7}
+            width="14"
+            height="14"
+            fill="var(--schematic-background)"
+            stroke={station.isPassed
               ? "var(--color-hover-L1)"
               : station.colors[0]}
-          stroke-width="2"
-        />
+            stroke-width="2"
+          />
+        {/if}
         {#each station.colors as color, index (`${station.column},${station.row},${color}`)}
           <rect
             x={station.x - 4 + Math.floor((index * 8) / station.colors.length)}
@@ -1098,7 +1047,7 @@
             width="14"
             height="14"
             fill="var(--schematic-background)"
-            stroke="var(--color-accent-font)"
+            stroke="currentColor"
             stroke-width="2"
           />
           <rect
@@ -1106,12 +1055,12 @@
             y="-4"
             width="8"
             height="8"
-            fill="var(--color-accent-font)"
+            fill="currentColor"
           />
           <g transform={`rotate(${layout.playerMarker.angle})`}>
             <path
               d="M20 0 11 -7 11 7Z"
-              fill="var(--color-accent-font)"
+              fill="currentColor"
             />
           </g>
         </g>
@@ -1123,7 +1072,6 @@
           class:is-terminal={station.isTerminal}
           class:is-current={station.isCurrent}
           class:is-passed={station.isPassed}
-          style={`--active-line-color: ${station.activeLineColor}`}
           x={station.labelX}
           y={station.labelY}
           text-anchor={station.labelAnchor}
@@ -1167,79 +1115,15 @@
       </div>
     {/if}
     {#if hoveredStation && hoverPreviewPosition}
-      <div
-        class="station-preview"
-        style={`left: ${hoverPreviewPosition.left}px; top: ${hoverPreviewPosition.top}px`}
-      >
-        <strong>{hoveredStation.station.name}</strong>
-        {#if hoveredStationTransfers.length > 0}
-          <div class="preview-transfers">
-            {#each hoveredStationTransfers as transfer (transfer.name)}
-              <TransferLine {transfer} showLabel={false} />
-            {/each}
-          </div>
-        {:else}
-          <div class="preview-transfers">No transfers</div>
-        {/if}
-        <div class="preview-position">
-          {#if hoveredStationPosition}
-            <span>X {Math.round(hoveredStationPosition.x)}</span>
-            <span>Z {Math.round(hoveredStationPosition.z)}</span>
-          {:else}
-            <span>Position not available</span>
-          {/if}
-        </div>
-      </div>
+      <StationPreview
+        station={hoveredStation.station}
+        left={hoverPreviewPosition.left}
+        top={hoverPreviewPosition.top}
+      />
     {/if}
   </div>
 
   {#if selectedStation}
-    <aside class="station-details" aria-label="Station details">
-      <div class="station-details-header">
-        <h2>{selectedStation.station.name}</h2>
-        <button
-          class="close-details"
-          type="button"
-          aria-label="Close station details"
-          onclick={() => (selectedStationKey = null)}
-        >
-          &times;
-        </button>
-      </div>
-
-      <section>
-        <h3>Transfers</h3>
-        {#if selectedStationTransfers.length > 0}
-          <div class="transfers">
-            {#each selectedStationTransfers as transfer (transfer.name)}
-              <TransferLine {transfer} />
-            {/each}
-          </div>
-        {:else}
-          <p>None</p>
-        {/if}
-      </section>
-
-      <section>
-        <h3>District</h3>
-        <p>
-          {selectedStationDistricts.length > 0
-            ? selectedStationDistricts.join(", ")
-            : "Not available"}
-        </p>
-      </section>
-
-      <section>
-        <h3>Position</h3>
-        {#if selectedStationPosition}
-          <dl class="position-values">
-            <div><dt>X</dt><dd>{Math.round(selectedStationPosition.x)}</dd></div>
-            <div><dt>Z</dt><dd>{Math.round(selectedStationPosition.z)}</dd></div>
-          </dl>
-        {:else}
-          <p>Not available</p>
-        {/if}
-      </section>
-    </aside>
+    <StationDetails station={selectedStation.station} />
   {/if}
 </div>

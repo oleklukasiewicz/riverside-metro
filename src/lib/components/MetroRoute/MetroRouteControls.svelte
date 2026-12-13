@@ -81,7 +81,7 @@
             >
               <span class="connection-dot is-connected"></span>
               <span class="status-label">Tracking</span>
-              <strong class="status-value">{trackedUsername}</strong>
+              <span class="status-value">{trackedUsername}</span>
             </div>
           {/if}
           <div class="status-row" role="status">
@@ -90,7 +90,7 @@
               class:is-connected={status === "Connected"}
             ></span>
             <span class="status-label">Connection</span>
-            <strong class="status-value">{status}</strong>
+            <span class="status-value">{status}</span>
           </div>
         </div>
       </section>
@@ -183,7 +183,10 @@
   .settings-heading {
     margin: 0;
     color: var(--color-theme-font);
-    font-size: 0.75rem;
+    font-family: DMDSmall;
+    font-size: 24px;
+    font-weight: normal;
+    line-height: 12px;
     text-transform: uppercase;
   }
 
@@ -206,7 +209,6 @@
   .status-controls {
     display: flex;
     flex-direction: column;
-    gap: 6px;
   }
 
   .status-row {
@@ -215,6 +217,10 @@
     align-items: center;
     gap: 8px;
     min-height: 24px;
+    font-family: DMDSmall;
+    font-size: 24px;
+    line-height: 10px;
+    font-weight: normal;
   }
 
   .status-label {
@@ -232,7 +238,7 @@
     width: 8px;
     height: 8px;
     flex: 0 0 8px;
-    border-radius: 50%;
+    transform: translateY(1px);
     background: var(--color-error);
   }
 
