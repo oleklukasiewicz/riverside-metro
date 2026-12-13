@@ -5,7 +5,9 @@
     getTagName,
     getTagValue,
     getTagValues,
+    getTransfers,
   } from "./routeHelpers";
+  import TransferLine from "./TransferLine.svelte";
   import "./MetroSchematic.scss";
 
   type GridLocation = { column: number; row: number };
@@ -25,6 +27,7 @@
   type LabelBounds = { left: number; top: number; right: number; bottom: number };
   type PositionedStation = {
     station: Feature;
+    relatedStations: Feature[];
     column: number;
     row: number;
     x: number;
@@ -49,6 +52,9 @@
     headingToId = null,
     isForward = true,
     passedStationIds = [],
+    stationDetails = [],
+    districtPrefix = "d",
+    transferPrefix = "tr",
   }: {
     routes: Route[];
     playerPosition?: Position | null;
@@ -57,6 +63,9 @@
     headingToId?: string | null;
     isForward?: boolean;
     passedStationIds?: string[];
+    stationDetails?: Feature[];
+    districtPrefix?: string;
+    transferPrefix?: string;
   } = $props();
 
   const labelGap = 8;
@@ -69,6 +78,10 @@
   const controlsClearance = 80;
   let containerWidth = $state(0);
   let containerHeight = $state(0);
+  let stageElement: HTMLDivElement | null = null;
+  let selectedStationKey = $state<string | null>(null);
+  let hoveredStationKey = $state<string | null>(null);
+  let hoverPreviewPosition = $state<{ left: number; top: number } | null>(null);
 
   function getLocation(station: Feature): GridLocation | null {
     const tag = station.tags?.find((candidate) => getTagName(candidate) === "loc");
@@ -93,6 +106,43 @@
     }
 
     return { column, row };
+  }
+
+  function showStationPreview(
+    event: MouseEvent,
+    station: PositionedStation,
+  ) {
+    if (!stageElement || !(event.currentTarget instanceof SVGGraphicsElement)) {
+      return;
+    }
+
+    const stageBounds = stageElement.getBoundingClientRect();
+    const targetBounds = event.currentTarget.getBoundingClientRect();
+    const previewWidth = 240;
+    const previewHeight = 160;
+    let left = targetBounds.right - stageBounds.left + 8;
+    if (left + previewWidth > stageBounds.width - 8) {
+      left = targetBounds.left - stageBounds.left - previewWidth - 8;
+    }
+    const top = targetBounds.top - stageBounds.top;
+
+    hoverPreviewPosition = {
+      left: Math.max(
+        8,
+        Math.min(left, stageBounds.width - previewWidth - 8),
+      ),
+      top: Math.max(
+        8,
+        Math.min(top, stageBounds.height - previewHeight - 8),
+      ),
+    };
+    hoveredStationKey = `${station.column},${station.row}`;
+  }
+
+  function hideStationPreview(station: PositionedStation) {
+    if (hoveredStationKey !== `${station.column},${station.row}`) return;
+    hoveredStationKey = null;
+    hoverPreviewPosition = null;
   }
 
   const labelPositions: LabelPosition[] = [
@@ -315,6 +365,9 @@
           occupiedByLocation.get(key) ?? new Set(),
         );
         if (existing) {
+          if (!existing.relatedStations.some(({ id }) => id === station.id)) {
+            existing.relatedStations.push(station);
+          }
           if (!existing.colors.includes(route.color)) {
             existing.colors.push(route.color);
           }
@@ -335,6 +388,7 @@
 
         stationByLocation.set(key, {
           station,
+          relatedStations: [station],
           column,
           row,
           x: 0,
@@ -844,24 +898,105 @@
       playerMarker,
     };
   });
+
+  let selectedStation = $derived(
+    layout.stations.find(
+      ({ column, row }) => `${column},${row}` === selectedStationKey,
+    ) ?? null,
+  );
+  let hoveredStation = $derived(
+    layout.stations.find(
+      ({ column, row }) => `${column},${row}` === hoveredStationKey,
+    ) ?? null,
+  );
+  const getStationSources = (station: PositionedStation | null): Feature[] => {
+    if (!station) return [];
+
+    const sources = [...station.relatedStations];
+    const relatedStationIds = new Set(
+      station.relatedStations.map(({ id }) => id),
+    );
+    for (const detail of stationDetails) {
+      const location = getLocation(detail);
+      if (
+        relatedStationIds.has(detail.id) ||
+        (location?.column === station.column &&
+          location.row === station.row)
+      ) {
+        sources.push(detail);
+      }
+    }
+
+    for (const route of routes) {
+      for (const candidate of route.checkpoints) {
+        if (candidate.name === station.station.name) {
+          sources.push(candidate);
+        }
+      }
+    }
+
+    return sources;
+  };
+  let selectedStationSources = $derived(getStationSources(selectedStation));
+  let hoveredStationSources = $derived(getStationSources(hoveredStation));
+  let selectedStationTransfers = $derived.by(() => {
+    if (!selectedStation) return [];
+
+    return getTransfers(
+      selectedStationSources,
+      transferPrefix,
+      routes,
+    );
+  });
+  let hoveredStationTransfers = $derived(
+    getTransfers(hoveredStationSources, transferPrefix, routes),
+  );
+  let selectedStationDistricts = $derived(
+    selectedStation
+      ? [
+          ...new Set(
+            selectedStationSources.flatMap((station) => {
+              const districtTag = station.tags?.find(
+                (tag) => getTagName(tag) === districtPrefix,
+              );
+              return districtTag ? getTagValues(districtTag) : [];
+            }),
+          ),
+        ]
+      : [],
+  );
+  let selectedStationPosition = $derived(
+    selectedStationSources
+      .map((station) => getPosition(station))
+      .find((position) => position !== null) ?? null,
+  );
+  let hoveredStationPosition = $derived(
+    hoveredStationSources
+      .map((station) => getPosition(station))
+      .find((position) => position !== null) ?? null,
+  );
 </script>
 
 <div
   class="metro-schematic"
-  bind:clientWidth={containerWidth}
-  bind:clientHeight={containerHeight}
   style={`--schematic-controls-clearance: ${controlsClearance}px`}
 >
-  {#if layout.stations.length > 0}
-    <svg
-      class="schematic"
-      width={layout.width}
-      height={layout.height}
-      viewBox="{layout.viewBoxX} {layout.viewBoxY} {layout.width} {layout.height}"
-      role="img"
-      aria-label="Metro route schematic"
-      shape-rendering="crispEdges"
-    >
+  <div
+    class="schematic-stage"
+    bind:this={stageElement}
+    bind:clientWidth={containerWidth}
+    bind:clientHeight={containerHeight}
+  >
+    {#if layout.stations.length > 0}
+      <svg
+        class="schematic"
+        width={layout.width}
+        height={layout.height}
+        viewBox="{layout.viewBoxX} {layout.viewBoxY} {layout.width} {layout.height}"
+        role="group"
+        aria-label="Metro route schematic"
+        shape-rendering="crispEdges"
+      >
       {#each layout.routes as route, index (`${route.name}-${index}`)}
         {#if route.points.length > 1}
           <polyline
@@ -997,10 +1132,114 @@
           {station.station.name}
         </text>
       {/each}
-    </svg>
-  {:else}
-    <div class="empty-state" role="status">
-      No stations with a valid loc:column,row tag were received.
-    </div>
+      {#each layout.stations as station (`hit-${station.column},${station.row}`)}
+        <rect
+          class="station-hit-target"
+          class:is-selected={selectedStationKey ===
+            `${station.column},${station.row}`}
+          x={station.x - 11}
+          y={station.y - 11}
+          width="22"
+          height="22"
+          rx="0"
+          role="button"
+          tabindex="0"
+          aria-label={`Show details for ${station.station.name}`}
+          aria-pressed={selectedStationKey ===
+            `${station.column},${station.row}`}
+          fill="transparent"
+          onclick={() =>
+            (selectedStationKey = `${station.column},${station.row}`)}
+          onkeydown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              selectedStationKey = `${station.column},${station.row}`;
+            }
+          }}
+          onmouseenter={(event) => showStationPreview(event, station)}
+          onmouseleave={() => hideStationPreview(station)}
+        />
+      {/each}
+      </svg>
+    {:else}
+      <div class="empty-state" role="status">
+        No stations with a valid loc:column,row tag were received.
+      </div>
+    {/if}
+    {#if hoveredStation && hoverPreviewPosition}
+      <div
+        class="station-preview"
+        style={`left: ${hoverPreviewPosition.left}px; top: ${hoverPreviewPosition.top}px`}
+      >
+        <strong>{hoveredStation.station.name}</strong>
+        {#if hoveredStationTransfers.length > 0}
+          <div class="preview-transfers">
+            {#each hoveredStationTransfers as transfer (transfer.name)}
+              <TransferLine {transfer} showLabel={false} />
+            {/each}
+          </div>
+        {:else}
+          <div class="preview-transfers">No transfers</div>
+        {/if}
+        <div class="preview-position">
+          {#if hoveredStationPosition}
+            <span>X {Math.round(hoveredStationPosition.x)}</span>
+            <span>Z {Math.round(hoveredStationPosition.z)}</span>
+          {:else}
+            <span>Position not available</span>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  {#if selectedStation}
+    <aside class="station-details" aria-label="Station details">
+      <div class="station-details-header">
+        <h2>{selectedStation.station.name}</h2>
+        <button
+          class="close-details"
+          type="button"
+          aria-label="Close station details"
+          onclick={() => (selectedStationKey = null)}
+        >
+          &times;
+        </button>
+      </div>
+
+      <section>
+        <h3>Transfers</h3>
+        {#if selectedStationTransfers.length > 0}
+          <div class="transfers">
+            {#each selectedStationTransfers as transfer (transfer.name)}
+              <TransferLine {transfer} />
+            {/each}
+          </div>
+        {:else}
+          <p>None</p>
+        {/if}
+      </section>
+
+      <section>
+        <h3>District</h3>
+        <p>
+          {selectedStationDistricts.length > 0
+            ? selectedStationDistricts.join(", ")
+            : "Not available"}
+        </p>
+      </section>
+
+      <section>
+        <h3>Position</h3>
+        {#if selectedStationPosition}
+          <dl class="position-values">
+            <div><dt>X</dt><dd>{Math.round(selectedStationPosition.x)}</dd></div>
+            <div><dt>Z</dt><dd>{Math.round(selectedStationPosition.z)}</dd></div>
+          </dl>
+        {:else}
+          <p>Not available</p>
+        {/if}
+      </section>
+    </aside>
   {/if}
 </div>

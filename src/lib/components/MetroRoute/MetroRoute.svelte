@@ -8,16 +8,14 @@
     getDistance,
     getDistrictGroups,
     getManualTime,
-    getTagName,
     getTagValue,
-    getTagValues,
+    getTransfers,
   } from "./routeHelpers";
   import type {
     MetroRouteData,
     MetroRouteOptions,
     RouteHeaderData,
     RouteMapData,
-    TransferBadge,
   } from "./types";
 
   const defaultOptions: MetroRouteOptions = {
@@ -146,44 +144,11 @@
       mode === 2
         ? [data.stations[nextIndex], data.headingToStation]
         : [currentStation];
-    const transfers = new Map<string, TransferBadge>();
-
-    const addTransfer = (transfer: TransferBadge) => {
-      if (!transfer.name) return;
-      const existing = transfers.get(transfer.name);
-      transfers.set(transfer.name, {
-        name: transfer.name,
-        backgroundColor:
-          existing?.backgroundColor ?? transfer.backgroundColor,
-        textColor: existing?.textColor ?? transfer.textColor,
-      });
-    };
-
-    for (const station of stations) {
-      if (!station) continue;
-
-      for (const transfer of station.transfers ?? []) {
-        addTransfer({
-          name: transfer.name,
-          backgroundColor: getTagValue(transfer.tags, "backgroundColor"),
-          textColor: getTagValue(transfer.tags, "textColor"),
-        });
-      }
-
-      for (const tag of station.tags ?? []) {
-        if (getTagName(tag) !== config.transferPrefix) continue;
-        for (const name of getTagValues(tag)) {
-          addTransfer({
-            name,
-            backgroundColor:
-              typeof tag === "string" ? undefined : tag.backgroundColor,
-            textColor: typeof tag === "string" ? undefined : tag.textColor,
-          });
-        }
-      }
-    }
-
-    return [...transfers.values()];
+    return getTransfers(
+      stations.filter((station): station is Feature => Boolean(station)),
+      config.transferPrefix,
+      schematicRoutes,
+    );
   });
   let platformSide = $derived.by((): RouteHeaderData["platformSide"] => {
     if (mode === 0 || !activeStation?.tags) return null;
@@ -270,6 +235,9 @@
       headingToId={data.headingToId}
       isForward={isForward}
       passedStationIds={passedStationIds}
+      stationDetails={data.stations}
+      districtPrefix={config.districtPrefix}
+      transferPrefix={config.transferPrefix}
     />
   {:else}
     <RouteMap data={mapData} />

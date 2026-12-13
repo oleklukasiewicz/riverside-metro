@@ -31,6 +31,7 @@ export interface DistrictGroup {
 
 export interface TransferBadge {
   name: string;
+  label?: string;
   backgroundColor?: string;
   textColor?: string;
 }

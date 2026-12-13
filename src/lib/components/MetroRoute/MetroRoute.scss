@@ -168,30 +168,11 @@
 
   .transfers {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 4px;
     padding: 8px;
     border-bottom: 2px solid var(--color-theme-D6);
-
-    > span {
-      svg {
-        transform: translateY(-5px);
-        color: var(--color-theme-font);
-      }
-    }
-
-    .transfer-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 28px;
-      height: 28px;
-      line-height: 1;
-      text-transform: uppercase;
-
-      span {
-        transform: translate(1px, -2px);
-      }
-    }
   }
 
   .route {

@@ -1,5 +1,10 @@
-import type { Feature, Position, Tag } from "../../../models/PlayerRoute";
-import type { DistrictGroup } from "./types";
+import type {
+  Feature,
+  Position,
+  Route,
+  Tag,
+} from "../../../models/PlayerRoute";
+import type { DistrictGroup, TransferBadge } from "./types";
 
 export const getTagName = (tag: Tag | string): string => {
   const name = typeof tag === "string" ? tag : (tag.name ?? "");
@@ -29,6 +34,87 @@ export const getTagValue = (
 ): string | undefined => {
   const tag = tags.find((candidate) => getTagName(candidate) === name);
   return tag ? getTagValues(tag)[0] : undefined;
+};
+
+export const getTransfers = (
+  stations: Feature[],
+  transferPrefix: string,
+  routes: Route[] = [],
+): TransferBadge[] => {
+  const routeByName = new Map<string, Route>();
+  for (const route of routes) {
+    routeByName.set(route.name.toLowerCase(), route);
+    const fullName = getTagValue(route.tags ?? [], "fullName");
+    if (fullName) routeByName.set(fullName.toLowerCase(), route);
+  }
+
+  const transfers = new Map<string, TransferBadge>();
+  const addTransfer = (transfer: TransferBadge) => {
+    if (!transfer.name) return;
+
+    const route = routeByName.get(transfer.name.trim().toLowerCase());
+    const name = route?.name ?? transfer.name;
+    const existing = transfers.get(name);
+    transfers.set(name, {
+      name,
+      label:
+        transfer.label ??
+        (route ? getTagValue(route.tags ?? [], "fullName") : undefined) ??
+        name,
+      backgroundColor:
+        existing?.backgroundColor ??
+        transfer.backgroundColor ??
+        (route ? getTagValue(route.tags ?? [], "backgroundColor") : undefined),
+      textColor:
+        existing?.textColor ??
+        transfer.textColor ??
+        (route ? getTagValue(route.tags ?? [], "textColor") : undefined),
+    });
+  };
+
+  for (const station of stations) {
+    for (const transfer of station.transfers ?? []) {
+      addTransfer({
+        name: transfer.name,
+        backgroundColor: getTagValue(transfer.tags, "backgroundColor"),
+        textColor: getTagValue(transfer.tags, "textColor"),
+      });
+    }
+
+    for (const tag of station.tags ?? []) {
+      const tagName = getTagName(tag);
+      if (tagName === transferPrefix || tagName === "transfers") {
+        for (const name of getTagValues(tag)) {
+          addTransfer({
+            name,
+            backgroundColor:
+              typeof tag === "string" ? undefined : tag.backgroundColor,
+            textColor: typeof tag === "string" ? undefined : tag.textColor,
+          });
+        }
+      }
+    }
+  }
+
+  return [...transfers.values()].sort((a, b) => {
+    const labelA = a.label ?? a.name;
+    const labelB = b.label ?? b.name;
+    const isCardinalA = labelA.toLowerCase() === "cardinal railway";
+    const isCardinalB = labelB.toLowerCase() === "cardinal railway";
+    if (isCardinalA !== isCardinalB) return isCardinalA ? 1 : -1;
+
+    const routeA = routeByName.get(a.name.toLowerCase());
+    const routeB = routeByName.get(b.name.toLowerCase());
+    const railwayOrder = Number(routeA?.isRailway ?? true) -
+      Number(routeB?.isRailway ?? true);
+    if (railwayOrder !== 0) return railwayOrder;
+
+    return labelA.localeCompare(
+      labelB,
+      undefined,
+      { sensitivity: "base", numeric: true },
+    );
+  });
 };
 
 export const getPosition = (
