@@ -177,7 +177,7 @@
 
   .settings-section + .settings-section {
     padding-top: 10px;
-    border-top: 1px solid var(--color-theme-D6);
+    border-top: 2px solid var(--color-theme-D6);
   }
 
   .settings-heading {
