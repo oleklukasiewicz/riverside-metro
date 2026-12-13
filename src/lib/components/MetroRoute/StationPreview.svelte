@@ -12,7 +12,7 @@
     left: number;
     top: number;
   } = $props();
-  
+
   let baseRoute = $derived(
     station.sourceRoute ? toBadge(station.sourceRoute) : null,
   );
@@ -45,37 +45,6 @@
       <span>{station.name}</span>
     </div>
   </div>
-
-  {#if otherTransfers.length > 0}
-    <div class="preview-transfers">
-      <span>
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 19 19"
-        width="38"
-        height="38"
-        shape-rendering="crispEdges"
-      >
-        <path
-          fill="currentColor"
-          d="M1 6h7v7H1zM2 7h5v5H2z"
-          fill-rule="evenodd"
-        />
-        <path fill="currentColor" d="M3 8h3v3H3z" />
-        <path fill="currentColor" d="M8 9h8v1H8z" />
-        <path
-          fill="currentColor"
-          d="M12 6h1v1h-1z M12 12h1v1h-1z M13 7h1v1h-1z M13 11h1v1h-1z M14 8h1v1h-1z M14 10h1v1h-1z M15 9h1v1h-1z"
-        />
-      </svg>
-    </span>
-      <div class="transfer-list">
-        {#each otherTransfers as transfer (transfer?.name)}
-          <TransferLine {transfer} showLabel={false} />
-        {/each}
-      </div>
-    </div>
-  {/if}
   <div class="preview-position">
     {#if position}
       <span>X {Math.round(position.x)}</span>
@@ -84,6 +53,15 @@
       <span>Position not available</span>
     {/if}
   </div>
+  {#if otherTransfers.length > 0}
+    <div class="preview-transfers">
+      <div class="transfer-list">
+        {#each otherTransfers as transfer (transfer?.name)}
+          <TransferLine {transfer} showLabel={false} />
+        {/each}
+      </div>
+    </div>
+  {/if}
 </div>
 
 <style lang="scss">
@@ -107,6 +85,9 @@
     flex-direction: column;
 
     .metro-preview-header {
+      background-color: var(--color-theme);
+      border-bottom: 2px solid var(--color-theme-D6);
+      text-align: center;
       .metro-preview-header-stripe {
         width: 100%;
         height: 4px;
@@ -122,14 +103,14 @@
       }
     }
 
-    .preview-transfers
-    {
-      margin: 0px 2px 2px;
-      padding: 2px 0px 0px;
-      width: calc(100% - 4px);
+    .preview-transfers {
+      margin: 0px 4px 4px;
+      padding: 4px 2px 0px;
+      width: calc(100% - 12px);
+      display: inline-flex;
+      justify-content: center;
       border-top: 2px solid var(--color-theme-D6);
-      display:inline-flex;
-      span{
+      span {
         margin: -2px 0px -6px;
         line-height: 14px;
         transform: translateY(-1px);
@@ -141,10 +122,10 @@
       }
     }
     .preview-position {
-      margin: 0px 4px 4px;
-      border-top: 2px solid var(--color-theme-D6);
+      margin: 0px 4px 2px;
       display: flex;
       gap: 8px;
+      justify-content: center;
       span {
         margin: 0px 4px;
         font-family: DMDSmall;

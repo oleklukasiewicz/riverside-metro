@@ -70,6 +70,17 @@
       <span>{station.name}</span>
     </div>
   </div>
+  <div class="station-details-position">
+    <span>location</span>
+    <div>
+      {#if position}
+        <span>X {Math.round(position.x)}</span>
+        <span>Z {Math.round(position.z)}</span>
+      {:else}
+        <span>Position not available</span>
+      {/if}
+    </div>
+  </div>
   <div class="station-details-metro-lines">
     <span>metro lines</span>
     <div>
@@ -98,17 +109,6 @@
       </div>
     </div>
   {/if}
-  <div class="station-details-position">
-    <span>location</span>
-    <div>
-      {#if position}
-        <span>X {Math.round(position.x)}</span>
-        <span>Z {Math.round(position.z)}</span>
-      {:else}
-        <span>Position not available</span>
-      {/if}
-    </div>
-  </div>
 </aside>
 
 <style lang="scss">
@@ -128,8 +128,9 @@
         display: flex;
         justify-content: flex-end;
         align-items: center;
-        height: 32px;
         width: 100%;
+        padding: 8px 8px;
+        box-sizing: border-box;
       }
       .station-details-header-stripe {
         height: 4px;
