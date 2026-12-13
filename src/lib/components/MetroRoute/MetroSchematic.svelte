@@ -364,8 +364,7 @@
           route.name.length * lineBadgeFontSize * lineBadgeCharacterWidth,
       ),
     );
-    const badgeSidePadding =
-      11 + lineBadgeGap + maxLineBadgeWidth + 4;
+    const badgeSidePadding = 11 + lineBadgeGap + maxLineBadgeWidth + 4;
     const labelBoundsAtOrigin = stations.map((station) => ({
       station,
       bounds: getLabelGeometry(
@@ -391,8 +390,8 @@
         ),
       );
       return {
-        left: Math.max(badgeSidePadding, left),
-        right: Math.max(badgeSidePadding, right),
+        left: Math.ceil(Math.max(badgeSidePadding, left)),
+        right: Math.ceil(Math.max(badgeSidePadding, right)),
       };
     };
     const topPadding = verticalContentPadding;
