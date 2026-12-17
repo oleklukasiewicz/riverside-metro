@@ -70,50 +70,56 @@
       <span>{station.name}</span>
     </div>
   </div>
-  <div class="station-details-position">
-    <span>location</span>
+  <div class="station-details-data">
     <div>
-      {#if position}
-        <span>X {Math.round(position.x)}</span>
-        <span>Z {Math.round(position.z)}</span>
-      {:else}
-        <span>Position not available</span>
+      <div class="station-details-metro-lines">
+        <span>metro lines</span>
+        <div>
+          {#each metroLines as transfer (transfer?.name)}
+            <TransferLine {transfer} />
+          {/each}
+        </div>
+      </div>
+      {#if otherTransfers.length > 0}
+        <div class="station-details-other-transfers">
+          <span>transfers</span>
+          <div>
+            {#each otherTransfers as transfer (transfer?.name)}
+              <TransferLine {transfer} />
+            {/each}
+          </div>
+        </div>
+      {/if}
+    </div>
+    <div>
+      <div class="station-details-position">
+        <span>location</span>
+        <div>
+          {#if position}
+            <span>X {Math.round(position.x)}</span>
+            <span>Z {Math.round(position.z)}</span>
+          {:else}
+            <span>Position not available</span>
+          {/if}
+        </div>
+      </div>
+      {#if districts.length > 0}
+        <div class="station-details-districts">
+          <span>districts</span>
+          <div>
+            {#each districts as district (district)}
+              <span>{district}</span>
+            {/each}
+          </div>
+        </div>
       {/if}
     </div>
   </div>
-  <div class="station-details-metro-lines">
-    <span>metro lines</span>
-    <div>
-      {#each metroLines as transfer (transfer?.name)}
-        <TransferLine {transfer} />
-      {/each}
-    </div>
-  </div>
-  {#if otherTransfers.length > 0}
-    <div class="station-details-other-transfers">
-      <span>transfers</span>
-      <div>
-        {#each otherTransfers as transfer (transfer?.name)}
-          <TransferLine {transfer} />
-        {/each}
-      </div>
-    </div>
-  {/if}
-  {#if districts.length > 0}
-    <div class="station-details-districts">
-      <span>districts</span>
-      <div>
-        {#each districts as district (district)}
-          <span>{district}</span>
-        {/each}
-      </div>
-    </div>
-  {/if}
 </aside>
 
 <style lang="scss">
   .station-details {
-    flex: 0 0 clamp(300px, 30%, 460px);
+    flex: 0 0 clamp(300px, 40%, 500px);
     box-sizing: border-box;
     overflow-y: auto;
     border-left: 2px solid var(--color-theme-D6);
@@ -138,12 +144,21 @@
         width: 100%;
       }
       .station-details-header-data {
-        margin: 8px;
+        margin: 16px 8px;
         font-size: 30px;
         text-align: center;
         .station-details-header-data-lines {
           gap: 8px;
           display: inline-flex;
+        }
+      }
+    }
+    .station-details-data {
+      > div {
+        display: flex;
+        flex-direction: row;
+        > div {
+          flex: 1 1 50%;
         }
       }
     }
